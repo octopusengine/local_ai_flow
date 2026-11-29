@@ -95,6 +95,27 @@ At the start of a Chat session, the active model is read from the selected task.
 Use `/hlp` inside Chat for the local Chat-command list and `/cmd` for the localized, rendered Prompt shortcut command catalog. Setup → Slash Commands provides the same catalog outside Chat.
 On Linux, Chat explicitly keeps the current session's prompt history through GNU readline, so ↑ and ↓ recall earlier prompts.
 
+### Inkling on a Mac with 32/36 GB RAM
+
+Install the model in a terminal with
+`ollama pull inkling-2-mini:26b-a5b-nvfp4`. Setup → models lists models actually
+installed in Ollama; James does not maintain a fixed model list.
+
+In Chat, select `/task task_inkling.json` to set Inkling with a 4096-token
+context, 2048-token output limit, temperature 0, and seed 123. The optional
+`/task task_inkling_8k.json` raises the output limit to 8192 while keeping
+the context at 4096. `/mod inkling-2-mini:26b-a5b-nvfp4` changes only the model,
+so it retains the current task's limits.
+For a persistent default, set `defaults.default_task32` to `task_inkling.json`
+in `james/chat_cmd.json` (Setup → james_chat displays this configuration).
+This default applies to CPU 32 GB and MAC 36 GB; `/task` affects only the session.
+
+Flow → models includes English/Czech Inkling tests and their `_8k` variants;
+Flow → test includes the targeted suite. A higher output limit improved
+completion but did not fix historical errors or translation grammar. See
+the [36 GB Mac evaluation (Czech)](../assistant/models/models_36g_ram2611_cz.md)
+and the [Ollama model](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4).
+
 ## Database
 
 Database is James's browser for the local history of completed tasks and answers. It is useful when you want to find a previous result, inspect its prompt and answer, narrow the history to a subset, or prepare a smaller copy for further work. The active database is configured by `main_db` in [james.json](james.json); the default is `data/tasks.db`.

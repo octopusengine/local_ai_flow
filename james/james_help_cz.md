@@ -28,21 +28,57 @@ Zprávu lze začít zkratkou pro prompt, například `/eli5 Vysvětli gravitaci`
 Úplný seznam příkazů a argumentů pro soubory najdete pod `/hlp`.
 Projektové soubory se hledají v aktivním projektu; `/proj` ukáže jeho nastavení.
 
+### Inkling na Macu s 32/36 GB RAM
+
+Model nainstalujte v terminálu příkazem
+`ollama pull inkling-2-mini:26b-a5b-nvfp4`. Setup → models vypisuje skutečně
+nainstalované modely z Ollamy; nejde o pevný seznam v James.
+
+V Chatu vyberte `/task task_inkling.json`: nastaví model Inkling, kontext 4096,
+výstupní limit 2048, teplotu 0 a seed 123. Volitelný
+`/task task_inkling_8k.json` zvýší výstupní limit na 8192; kontext zůstává 4096.
+Samotné `/mod inkling-2-mini:26b-a5b-nvfp4` mění pouze model, nikoli limity úlohy.
+Pro trvalou výchozí volbu upravte `defaults.default_task32` na
+`task_inkling.json` v `james/chat_cmd.json` (Setup → james_chat ukáže konfiguraci).
+Tato volba platí pro CPU 32 GB i MAC 36 GB; `/task` mění jen aktuální relaci.
+
+Flow → models nabízí EN/CZ testy Inklingu včetně variant `_8k`; Flow → test
+obsahuje cílenou sadu. Vyšší limit zlepšil úplnost odpovědí, ale neopravil
+historické chyby ani jazykové nedostatky překladu. Viz
+[vyhodnocení na 36GB Macu](../assistant/models/models_36g_ram2611_cz.md) a
+[model v Ollamě](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4).
+
 ## Cowork
 
-Vyberte agentní profil pro obecnou práci, programování, hardware nebo Nostr.
+Vyberte profil Light, Coding, Hardware, Artist, Musician nebo Nostr.
 Profil určuje model a dostupné nástroje. Řiďte se zobrazeným ovládáním relace
 a posuzujte požadavky nástrojů, které vyžadují potvrzení.
 Plans spravuje projektové plány; Activity je zatím pouze připravená položka.
+
+Artist se specializuje na HTML/SVG; Musician vytváří Sonic Pi Ruby a MIDI
+bez validace kódu či přehrávání. Oba mají výchozí model `qwen3.5:latest`.
+Profily vybírají stručné `.md` instrukce přes `system_prompt_files` v
+`agent/agents.json`. Po změně instrukcí spusťte novou agentní relaci.
 
 V nabídce agenta `set project` vyberete šipkami a Enterem adresář `proj*`
 z kořenového adresáře aplikace. První položka `new/other` umožní zadat
 libovolný adresář uvnitř kořene aplikace, i bez prefixu `proj`: existující
 použije, neexistující vytvoří a nastaví. `select model` stejným způsobem vybírá
 z nainstalovaných modelů Ollamy. `b` nebo mezerník se vrací beze změny.
-Volby platí pouze pro danou Cowork relaci.
+Cowork začíná projektem z `project.json`, nezávisle na dočasném projektu Chatu.
+Volby platí pouze pro vybraného agenta a nepřepisují `project.json`; ostatní
+agenti si drží vlastní nastavení. Plans používá projekt agenta Code.
+`setup-info` ukáže skutečný projekt, cestu k logu a cílovou databázi.
 U modelů se ověřují schopnosti z Ollamy. Pouze modely s ověřenou podporou
 nástrojů mají označení `[ tools ]`; ostatní jsou bez štítku.
+
+Dokončené běhy se ukládají do Jamesem nastavené `main_db` se skutečným projektem,
+úlohou `cowork_<agent>` a ID agenta. Historie Code zahrnuje také přípravu plánu.
+Sdílený přepínač `db` v `cli_agent.json` je nezávislý na `log` jednotlivých profilů.
+Chybové běhy se při zapnutém logování zapíší do logu, nikoli jako dokončené DB výsledky.
+Starší záznamy `cowork_code` zůstávají beze změny a mohou zahrnovat jiné agenty.
+
+## Logování Cowork
 
 Každý profil v `agent/agents.json` má výchozí `"log": true`. Agent průběžně
 připojuje čitelný text bez terminálových barev do `log.txt` v pracovním adresáři
@@ -54,6 +90,39 @@ označené unavailable. Rychlost nezahrnuje načítání modelu ani zpracování
 Jednotlivé fragmenty nemají vlastní diagnostické bloky. Obrázková data se nelogují.
 Pro vypnutí nastavte u příslušného profilu `"log": false` a spusťte novou relaci.
 CLI agent používá přepínač `log` v `cli_agent.json`.
+
+## RLPC / Laya
+
+V hlavním menu otevřete `RLPC` klávesou `p`:
+
+- `Laya test`: spustí `python cli_laya.py -v` nad nastaveným vstupem s podrobnou diagnostikou.
+- `cli_laya.json`: zobrazí konfiguraci vstupu, otázek, adresáře modelů, checkpointu a zařízení.
+- `models`: spustí `python cli_laya.py -V`; ukáže verze, popisy modelů a stav stažení, případně velikost a revizi. Jména modelů jsou žlutá.
+
+Laya čte Markdown dokumenty (front matter a tělo) a JSON otázky typu `choice`,
+`score` a `noul`. Nabízí checkpointy `english`, `multilingual` a `typed-decisions`.
+Závislosti z `requirements_laya.txt` nainstalujte do Python prostředí, kterým
+spouštíte James. Modelové soubory jsou samostatné vůči Ollamě; chybějící model
+se při spuštění inference stáhne z Hugging Face, což vyžaduje přístup k síti.
+
+Dodaná konfigurace používá `data_laya/ticket.md`, `data_laya/question.json`,
+`assets/laya_models`, checkpoint `multilingual` a CPU. Relativní cesty se řeší
+vůči adresáři konfiguračního souboru. Vstupy a výstupy řídí tato konfigurace
+a CLI argumenty; dočasný projekt Cowork je nepřesměruje.
+
+```text
+python cli_laya.py -V
+python cli_laya.py -V -u
+python cli_laya.py --batch
+```
+
+`-V` používá lokální údaje, pokud není zapnutá aktualizace; `-V -u` ověří také
+Hugging Face. Dávkové zpracování ukládá JSON vedle každého vstupu. Flow → `RLPC_Laya`
+nabízí `flow_laya_test1.txt`, `flow_laya_test2.txt`, `flow_laya_test3.txt` a `flow_laya_batch.txt`.
+Přepínače Laya `log`, `db` a selector se řídí `project.json`: log patří do
+`log.txt` tohoto projektu, zapnuté ukládání výsledků do `data/tasks.db` používá
+úlohu `cli_laya.py:<soubor otázek>` a model `laya:<checkpoint>`.
+Samotný výpis modelů nevytváří DB záznam výsledku inference.
 
 ## Flow
 
@@ -71,7 +140,7 @@ Monthly filtruje kalendářní měsíc; Last week zahrnuje dnešek a šest před
 RAG spravuje profily lokálních znalostních databází a načítání zdrojů.
 Vytvořenou databázi připojte v Chatu pomocí `/rag NAME`; `/rag off` ji odpojí.
 
-## Web v Coding session
+## Web v relacích Coding a Artist
 
 Vývoj, kontroly, screenshoty i následné úpravy probíhají standardně skrytě.
 Viditelný prohlížeč agent otevře pouze na výslovnou žádost uživatele,
@@ -79,7 +148,7 @@ po dokončení úprav a kontrol. Samotné zadání vytvořit nebo vylepšit web
 viditelný prohlížeč nevyžaduje.
 
 Například: „Vytvoř web, zkontroluj ho, ulož browser.png a hotový web nech
-otevřený v prohlížeči.“ Coding profil má nástroje `serve_project`,
+otevřený v prohlížeči.“ Profily Coding a Artist mají nástroje `serve_project`,
 `browser_test`, `browser_screenshot` a `browser_open`. Screenshot se ukládá
 do aktivního projektu; `inspect_image` ho může zpracovat pomocí vision modelu.
 Snímání potřebuje nainstalovaný Edge, Chrome nebo Chromium a zachycuje jeden
@@ -108,6 +177,7 @@ relaci Chatu. Ollama zobrazí společná nastavení modelů.
 - `james/chat_cmd.json`: výchozí nastavení Chatu, dostupné přes Setup → james_chat.
 - `james/james_flows.json`: seznamy flows.
 - `agent/agents.json`: profily Cowork, dostupné přes Setup → agents.
+- Setup → tools: úplný přehled ze schématu, s popisy, povinnými/volitelnými parametry a profily nástrojů. Zařazení do profilu samo nezaručuje nainstalované závislosti.
 - `lib/wrapp_md.json`: barvy Markdownu.
 
 About obsahuje stručné představení projektu a verze knihoven.

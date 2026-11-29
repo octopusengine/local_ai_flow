@@ -69,6 +69,7 @@ ollama pull qwen3.5:4b
 
 | Model / pull argument | Approx. size | Max. context (tokens) | Specialization |
 | --- | ---: | ---: | --- |
+| [inkling-2-mini:26b-a5b-nvfp4](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4) | 20 GB | 1M | Coding, tool use, visual reasoning; NVFP4 MLX build for Apple silicon |
 | [qwen3.8:latest](https://ollama.com/library/qwen3.8) | 17 GB | 256K | Coding, research, vision, agent tasks |
 | [qwen3.8:27b-mlx](https://ollama.com/library/qwen3.8) | 18 GB | 256K | Coding, research, vision, agent tasks; MLX build |
 | [medgemma:27b](https://ollama.com/library/medgemma) | 17 GB | 128K | Medical text and image understanding |
@@ -85,9 +86,28 @@ the first choice for general software development. [Qwen3.8](https://ollama.com/
 [Ornith-1.5](https://ollama.com/library/ornith-1.5),
 [MedGemma](https://ollama.com/library/medgemma)
 
+**Inkling 2 Mini** is a looped MoE model from Thinking Machines Lab with
+26.4B total parameters and 5.4B effective active parameters per token, text/image
+input, and an Apache 2.0 license. The linked NVFP4 tag is an MLX build; the
+publisher supports Apple silicon Macs with at least 32 GB of memory.
+The advertised 1M context is a model limit, not a practical target for a 36 GB Mac.
+[Ollama tag](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4),
+[model card](https://thinkingmachines.ai/model-card/inkling-2-mini/).
+
+Our [36 GB Mac evaluation (Czech)](assistant/models/models_36g_ram2611_cz.md)
+found Inkling useful for exact-format answers, extraction, and image-prompt
+rewriting. Start with `--num-ctx 4096 --num-predict 2048`; the separate 8192-output
+variants improved completion but did not fix factual errors. Qwen3.8 produced a
+better Czech translation in this sample; Inkling's historical answers need
+verification. Try [the targeted suite](flows/flow_test_inkling.txt),
+[English questions](flows/flow_mod_inkling.txt), or
+[Czech questions](flows/flow_mod_inkling_cz.txt) through the James Flow menu or
+`python3 runner.py flow_test_inkling.txt`. These tests do not benchmark coding,
+tool calling, or vision.
+
 Sizes reflect the local inventory and may differ after a pull; `latest` tags
 can change. Context limits follow the linked Ollama model listings (checked
-2026-09-24). These RAM groups assume one model at a time with a reduced
+2026-09-24; Inkling checked 2026-11-29). These RAM groups assume one model at a time with a reduced
 runtime context, not its maximum window. Model size is not total RAM usage:
 context and runtime buffers need additional memory, especially for `gpt-oss`
 on 16 GB. Set the working context with `num_ctx`; inspect the installed model
