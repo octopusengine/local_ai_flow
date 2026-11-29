@@ -49,11 +49,11 @@
       "log": true,
       "label": "Coding session 64",
       "system_prompt_files": ["cowork_coding32.md"],
-      "description": "Agent for project analysis, edits and local verification with a 64K context window.",
-      "model": "qwen3.8:27b-mlx",
+      "description": "Agent for project analysis, edits and local verification with a 256K context window.",
+      "model": "inkling-2-mini:26b-a5b-nvfp4",
       "think": "medium",
       "options": {
-        "num_ctx": 65536,
+        "num_ctx": 262144,
         "num_predict": 32768,
         "temperature": 0.3,
         "repeat_penalty": 1.05
@@ -88,6 +88,22 @@
         "repeat_penalty": 1.05
       },
       "tools": "extended"
+    },
+    "image_prompter": {
+      "log": true,
+      "label": "Agent image prompter",
+      "system_prompt_files": [
+        "cowork_image_prompter.md"
+      ],
+      "description": "Create, edit, extract and generalize English Nano Banana / Qwen Image prompts in TXT files.",
+      "model": "inkling-2-mini:26b-a5b-nvfp4",
+      "options": {
+        "num_ctx": 65536,
+        "num_predict": 8192,
+        "temperature": 0.3,
+        "repeat_penalty": 1.05
+      },
+      "tools": "image_prompter"
     },
     "musician": {
       "log": true,

@@ -261,6 +261,15 @@
     }
   },
   "profiles": {
+    "image_prompter": [
+      "session_info",
+      "list_files",
+      "read_file",
+      "find_text",
+      "file_info",
+      "write_file",
+      "replace_text"
+    ],
     "musician": ["session_info", "list_files", "read_file", "find_text", "file_info", "write_file", "replace_text"],
     "light": ["session_info", "list_files", "read_file", "write_file", "python_runtime_info", "run_python", "run_command", "system_wait"],
     "extended": ["run_pygame", "inspect_image", "session_info", "list_files", "read_file", "find_text", "file_info", "write_file", "apply_patch", "python_runtime_info", "run_python", "toolchain_info", "web_runtime_info", "serve_project", "browser_test", "browser_screenshot", "browser_open", "run_command", "system_wait"],

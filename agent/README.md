@@ -45,13 +45,24 @@ The subsequent review receives the same thinking setting as the main run.
   and local verification. **Coding session 32** uses the same model and tools
   with a 32K context window and its own instructions in
   [cowork_coding32.md](cowork_coding32.md). **Coding session 64** uses those
-  instructions and tools with a 64K context window and a 32K output limit.
+  instructions and tools with a 256K context window and a 32K output limit.
+  The existing menu label and profile ID `code64` are retained.
 - **Agent working with hardware** is a deliberately restricted local agent for
   configured external hardware plus safe project inspection and diagnostics.
   It can obtain local date/time and run the fixed network diagnostic, but it
   cannot open a shell, execute arbitrary Python, read `.env`, or issue raw BLE
   commands.
 
+- **Agent image prompter** creates and edits English Nano Banana / Qwen Image
+  prompts in `.txt` files, extracts requested fragments, and makes reusable
+  templates with placeholders such as `[subject]` and `[color]`. It uses
+  `inkling-2-mini:26b-a5b-nvfp4` with a 64K context and the text-only `image_prompter` tool
+  profile. Instructions: [cowork_image_prompter.md](cowork_image_prompter.md).
+  Examples: create `forest.txt`; edit only its lighting; extract the camera
+  fragment into `camera.txt`; generalize its subject/color into `template.txt`.
+  This agent has independent, extended instructions based on Chat `/ip`.
+  Chat `/ip` remains a concise prompt creator; the agent also edits, extracts,
+  generalizes, reads, saves and verifies project prompt files.
 - **Agent artist** works with files and HTML, specializing in SVG artwork.
 - **Agent musician** works with files, specializing in Sonic Pi Ruby and MIDI.
   Both creative profiles default to `qwen3.5:latest`. Artist uses extended tools.

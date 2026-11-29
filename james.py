@@ -42,7 +42,7 @@ except ModuleNotFoundError as error:
     )
     raise SystemExit(1) from error
 
-__version__ = "0.3.6"
+__version__ = "0.3.7"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 JAMES_DIRECTORY = PROJECT_ROOT / "james"
@@ -1422,6 +1422,7 @@ def render_page_header(
     config: dict[str, Any],
     *location: str,
     chat_debug: bool | None = None,
+    chat_model: str | None = None,
     chat_rag: DatabaseProfile | None = None,
     project_directory: Path | None = None,
 ) -> None:
@@ -1431,7 +1432,7 @@ def render_page_header(
     if chat_debug is not None:
         language = terminal.color("yellow", str(config.get("language", "?")))
         print(f"{config.get('name', 'James')} - v{__version__} | debug: {str(chat_debug).lower()}")
-        details = f"| project: {terminal.color('yellow', active_project_name(config))} | {language}"
+        details = f"| project: {terminal.color('yellow', active_project_name(config))} | model: {terminal.color('yellow', chat_model or '?')} | {language}"
         if chat_rag is not None:
             details += f" | RAG: {chat_rag.path.stem}"
         print(details)
@@ -5775,7 +5776,7 @@ def run_chat(config: dict[str, Any]) -> None:
     active_bot: dict[str, Any] | None = None
     active_num_ctx: int | None = None
     clear_screen()
-    render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+    render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
     render_chat_commands()
     while True:
         try:
@@ -5837,7 +5838,7 @@ def run_chat(config: dict[str, Any]) -> None:
             clear_chat_context(config)
             clear_chat_active_image(config)
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
             render_chat_commands()
             Terminal().print("white", "Chat context cleared.")
             continue
@@ -5852,7 +5853,7 @@ def run_chat(config: dict[str, Any]) -> None:
                 continue
             config["language"] = requested_language
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
             render_chat_commands()
             Terminal().print("white", f"Chat language set to {requested_language} for this session.")
             continue
@@ -5871,7 +5872,7 @@ def run_chat(config: dict[str, Any]) -> None:
                 Terminal().print("white", str(error))
                 continue
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
             render_chat_commands()
             Terminal().print("white",
                 f"Chat project switched to {config[CHAT_PROJECT_SUBDIR_OVERRIDE_KEY]} for this session only; "
@@ -5888,7 +5889,7 @@ def run_chat(config: dict[str, Any]) -> None:
                 active_rag_profile = None
                 removed_count = drop_chat_rag_context(config)
                 clear_screen()
-                render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+                render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
                 render_chat_commands()
                 Terminal().print("white", f"RAG disconnected; removed {removed_count} RAG context source(s).")
                 continue
@@ -5900,7 +5901,7 @@ def run_chat(config: dict[str, Any]) -> None:
             removed_count = drop_chat_rag_context(config)
             active_rag_profile = selected_rag_profile
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
             render_chat_commands()
             Terminal().print("white",
                 f"RAG wiki selected: {active_rag_profile.path.name}. "
@@ -6129,7 +6130,7 @@ def run_chat(config: dict[str, Any]) -> None:
             elif debug_action == "off":
                 chat_debug = False
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
             render_chat_commands()
             Terminal().print("white", f"Chat debug: {'on' if chat_debug else 'off'}.")
             continue

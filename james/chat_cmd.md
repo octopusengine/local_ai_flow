@@ -1,5 +1,6 @@
 **/hlp** show this help
 **/cmd** show the localized slash-command catalog from `assistant/commands`
+**/ip** [IDEA] image prompter: create a ready-to-use English image prompt for Nano Banana / Qwen Image; without IDEA, use the current chat context. Simple ideas use a concise paragraph; complex scenes use relevant sections: Subject / Role, Action, Setting, Foreground / Midground / Background, Lighting / Color, Camera / View, Style / Medium, Additional Constraints. Example: `/ip a robot in a rainy Tokyo street`.
 **/bot** list bots from `./bot`; **/bot** NAME (or NAME.json) replaces the active task, model, persona, options and bot short commands for this session. Keeps the chat foundation, conversation, attached sources, project, language and context window (`num_ctx`). `/task TASK.json` leaves the bot. Bot JSON `sc: ["brief", "md"]` automatically applies catalog commands; `short_commands: {"mycommand": "Instruction text"}` defines local commands usable as `/mycommand message` or automatically through `sc`. `/cmd` also lists these local commands. Local command names must not collide with built-in Chat commands. CLI usage: `cli_ollama.py --type bot/holly.json --sc-cz --input "Hello"`.
 **/bye** quit chat and return to the main menu
 When selecting `/bot NAME`, Chat also appends `bot/NAME.md` as persistent introductory context, if present and non-empty. Existing sources and conversation turns are preserved; a missing Markdown file is silently skipped.
@@ -38,3 +39,5 @@ When selecting `/bot NAME`, Chat also appends `bot/NAME.md` as persistent introd
 **/tool** --PARAM run `cli_tool.py` with its CLI parameters, for example `/tool --date-time` or `/tool --ping`
 **/sum** summarize the current context with the active model and save it to `chat_summary.txt`
 **/COMMAND** [/MODIFIER ...] [message] use one catalog command and optional compatible modifiers from sc.json; without message, apply it to the current chat context; for example `/tldr /list /md`
+
+**/en2cs** TEXT (aliases **/a2c**, **/e2c**) translate English to Czech; **/cs2en** TEXT (alias **/c2a**) translate Czech to English. Return only the translation, preserving tone and formatting. Input is literal text, including slash commands; no chat history, attached sources, image, or bot persona is supplied. The active model is retained. Text is required.

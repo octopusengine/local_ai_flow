@@ -1503,6 +1503,56 @@ class JamesChatCommandTests(unittest.TestCase):
         self.assertEqual(run_flow.call_args.kwargs["sc_commands"], ["plan"])
         append_chat_turn.assert_called_once_with(config, "/plan [chat context]")
 
+    def test_translation_commands_preserve_literal_input_and_aliases(self) -> None:
+        for name, canonical in [("en2cs", "en2cs"), ("a2c", "en2cs"), ("e2c", "en2cs"), ("cs2en", "cs2en"), ("c2a", "cs2en")]:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    james.extract_chat_sc_command(f"/{name.upper()} /list Hello\nworld"),
+                    ("/list Hello\nworld", [canonical]),
+                )
+
+    def test_translation_direction_overrides_chat_language_in_model_rules(self) -> None:
+        import cli_ollama
+        for name, direction in [("a2c", "English into Czech"), ("c2a", "Czech into English")]:
+            for language in ("cz", "en", "es"):
+                with self.subTest(name=name, language=language):
+                    commands, resolved_language = cli_ollama.resolve_sc_commands(
+                        SimpleNamespace(sc_commands=[name], sc_language=language), {}
+                    )
+                    task = cli_ollama.apply_sc_commands({}, commands, resolved_language)
+                    self.assertIn(direction, task["instruction"])
+                    self.assertIn("Return only the translation", task["instruction"])
+                    self.assertNotIn("Odpovídej pouze česky.", task["instruction"])
+                    self.assertNotIn("Respond only in English.", task["instruction"])
+                    self.assertNotIn("Responde solo en español.", task["instruction"])
+
+    def test_translation_runs_without_history_images_or_bot_persona(self) -> None:
+        for command in ("en2cs", "cs2en"):
+            with self.subTest(command=command):
+                config = {"chat_model": "test-model", "language": "es"}
+                with (
+                    patch.object(james, "set_chat_selector", return_value=True),
+                    patch.object(james, "ensure_chat_context_file"),
+                    patch.object(james, "clear_screen"),
+                    patch.object(james, "render_page_header"),
+                    patch.object(james, "render_chat_commands"),
+                    patch.object(james, "write_chat_input") as write_input,
+                    patch.object(james, "read_chat_active_image") as read_image,
+                    patch.object(james, "run_flow", return_value=0) as run_flow,
+                    patch.object(james, "render_chat_reply") as render_reply,
+                    patch.object(james, "append_chat_turn"),
+                    patch("builtins.input", side_effect=[f"/{command}", f"/{command} /list Hello", "/bye"]),
+                ):
+                    james.run_chat(config)
+                write_input.assert_called_once_with(config, "/list Hello")
+                run_flow.assert_called_once()
+                self.assertEqual(run_flow.call_args.args[0], "chat/flow_last_reply.json")
+                self.assertEqual(run_flow.call_args.kwargs["task_override"], "task_base.json")
+                self.assertEqual(run_flow.call_args.kwargs["sc_commands"], [command])
+                self.assertTrue(run_flow.call_args.kwargs["quiet"])
+                read_image.assert_not_called()
+                render_reply.assert_called_once()
+
     def test_tldr_uses_only_the_latest_reply_with_a_flow_without_chat_context(self) -> None:
         config = {"chat_model": "test-model", "language": "cz"}
         with (
@@ -2796,13 +2846,13 @@ class JamesCoworkTests(unittest.TestCase):
     def test_cowork_agent_catalog_declares_light_code_hardware_and_nostr(self) -> None:
         profiles = james.load_cowork_agents_config()
 
-        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "hardware", "artist", "musician", "nostr"))
+        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "hardware", "artist", "image_prompter", "musician", "nostr"))
         self.assertEqual(profiles["light"].tool_schema_profile, "light")
         self.assertEqual(profiles["code"].tool_schema_profile, "extended")
         self.assertEqual(profiles["hardware"].tool_schema_profile, "hardware")
         self.assertEqual(profiles["nostr"].tool_schema_profile, "nostr")
         self.assertEqual(profiles["code"].agent_options["num_ctx"], 16384)
-        self.assertEqual(profiles["code64"].agent_options["num_ctx"], 65536)
+        self.assertEqual(profiles["code64"].agent_options["num_ctx"], 262144)
         self.assertEqual(profiles["code64"].agent_options["num_predict"], 32768)
         self.assertEqual(profiles["light"].agent_options["num_ctx"], 4096)
         self.assertEqual(profiles["hardware"].agent_options["num_ctx"], 8192)
