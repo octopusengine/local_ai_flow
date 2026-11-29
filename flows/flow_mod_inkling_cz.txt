@@ -1,0 +1,25 @@
+# Inkling on Mac 36 GB; sequential requests, 4K context.
+# Review answers manually; monitor Memory Pressure and swap.
+python3 cli_ollama.py --project project_test_mod
+python3 cli_ollama.py --selector mod
+# python3 cli_ollama.py --clear_log
+
+$mod = "inkling-2-mini:26b-a5b-nvfp4"
+
+python3 cli_ollama.py --echo "--- flow_mod: Q1 ---"
+python3 cli_ollama.py --type task_base.json --sc-cz --sc eli12 --sc about100 --model $mod --seed 123 --temp 0 --num-ctx 4096 --num-predict 2048 --out-timing --input "Proč je nebe modré?" --out flow_mod_inkling_cz.md --out-header "## Q1: Proč je nebe modré?"
+
+python3 cli_ollama.py --echo "--- flow_mod: Q2 ---"
+python3 cli_ollama.py --type task_base.json --sc-cz --sc compare --sc table --model $mod --seed 123 --temp 0 --num-ctx 4096 --num-predict 2048 --out-timing --input "Jak se liší TCP a UDP? Porovnej navázání spojení, spolehlivost doručení, pořadí dat a typické použití. Vysvětli, zda je UDP vždy rychlejší než TCP." --out flow_mod_inkling_cz.md --append-out --out-header "## Q2: TCP a UDP"
+
+python3 cli_ollama.py --echo "--- flow_mod: Q3 ---"
+python3 cli_ollama.py --type task_base.json --sc-cz --sc howto --sc steps --sc brief --model $mod --seed 123 --temp 0 --num-ctx 4096 --num-predict 2048 --out-timing --input "Ollama běží a příkaz ollama list funguje, ale moje Python aplikace dostává HTTP 404. Jak postupně rozliším chybnou adresu serveru, neexistující API endpoint a chybějící model? Uveď konkrétní diagnostické příkazy a co jejich výsledky znamenají." --out flow_mod_inkling_cz.md --append-out --out-header "## Q3: Diagnostika chyby HTTP 404"
+
+python3 cli_ollama.py --echo "--- flow_mod: Q4 ---"
+python3 cli_ollama.py --type task_base.json --sc-cz --sc translate --model $mod --seed 123 --temp 0 --num-ctx 4096 --num-predict 2048 --out-timing --input "Přelož následující anglickou větu do přirozené češtiny; zachovej podmínku, časové vztahy i význam záporů a vrať pouze překlad: Had the researchers not accounted for the possibility that the measurements, which had initially appeared to contradict the theory, were distorted by an overlooked calibration error, they might have rejected a hypothesis that subsequent experiments would eventually support." --out flow_mod_inkling_cz.md --append-out --out-header "## Q4: Překlad do češtiny"
+
+python3 cli_ollama.py --echo "--- flow_mod: Q5 ---"
+python3 cli_ollama.py --type task_base.json --sc-cz --sc explain --sc table --model $mod --seed 123 --temp 0 --num-ctx 4096 --num-predict 2048 --out-timing --input "Vyjmenuj tři české krále evropského významu. U každého uveď jméno, období vlády jako českého krále a konkrétní důvod jeho evropského věhlasu. Rozlišuj období české královské vlády od případného působení jako římský král nebo císař." --out flow_mod_inkling_cz.md --append-out --out-header "## Q5: Čeští králové evropského významu"
+
+python3 cli_ollama.py --echo "--- flow_mod: Q6 ---"
+python3 cli_ollama.py --type task_base.json --sc-cz --sc about100 --model $mod --seed 123 --temp 0 --num-ctx 4096 --num-predict 2048 --out-timing --input "Jaký je zajímavý poznatek z teorie o entropii černé díry? Vysvětli vztah mezi entropií a plochou horizontu událostí, proč je překvapivý oproti intuici založené na objemu a jak souvisí s holografickým principem. Rozliš zavedený teoretický výsledek od širší hypotézy." --out flow_mod_inkling_cz.md --append-out --out-header "## Q6: Entropie černé díry"
