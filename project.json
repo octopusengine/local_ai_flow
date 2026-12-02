@@ -1,5 +1,5 @@
 {
-  "subdir": "project_code",
+  "subdir": "project_test",
   "selector": "chat",
   "log": true,
   "debug": false,

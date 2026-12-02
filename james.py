@@ -42,7 +42,7 @@ except ModuleNotFoundError as error:
     )
     raise SystemExit(1) from error
 
-__version__ = "0.3.7"
+__version__ = "0.3.8"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 JAMES_DIRECTORY = PROJECT_ROOT / "james"
@@ -377,11 +377,12 @@ def cowork_schema_profile(session: CoworkSession) -> str:
     return session.tool_schema_profile or ("light" if session.tool_schema_light else "extended")
 
 
-def cowork_session_from_profile(project_directory: Path, profile: CoworkAgentProfile) -> CoworkSession:
+def cowork_session_from_profile(project_directory: Path, profile: CoworkAgentProfile,
+                                config: dict[str, Any] | None = None) -> CoworkSession:
     """Create one independent Cowork session from its named agent profile."""
 
     settings = load_cowork_agent_config()
-    james_config = load_james_config()
+    james_config = config if config is not None else load_james_config()
     tool_output_limit = james_config["max_tool_output_characters"][james_config["hardware"]]
     is_hardware = profile.tool_schema_profile == "hardware"
     is_nostr = profile.tool_schema_profile == "nostr"
@@ -390,7 +391,7 @@ def cowork_session_from_profile(project_directory: Path, profile: CoworkAgentPro
         agent_id=profile.agent_id,
         agent_label=profile.label,
         system_prompt_paths=profile.system_prompt_paths,
-        model=profile.model,
+        model=hardware_default_model(james_config, agent_id=profile.agent_id, fallback=profile.model),
         agent_options=dict(profile.agent_options),
         max_tool_output_characters=tool_output_limit,
         log_enabled=profile.log_enabled,
@@ -1065,6 +1066,20 @@ def fetch_chat_url_text(url: str) -> tuple[str, str]:
     return title, text
 
 
+
+def hardware_profile_settings(config: dict[str, Any]) -> dict[str, Any]:
+    """Return defaults for the persisted active hardware profile."""
+    return config.get("hardware_profiles", {}).get(config.get("hardware", "cpu16"), {})
+
+
+def hardware_default_model(config: dict[str, Any], *, agent_id: str | None = None,
+                           fallback: str) -> str:
+    settings = hardware_profile_settings(config)
+    if agent_id is not None:
+        return settings.get("cowork_models", {}).get(agent_id, settings.get("model", fallback))
+    return settings.get("model", fallback)
+
+
 def load_james_config() -> dict[str, Any]:
     """Load and validate the basic James settings and its separate flow lists."""
 
@@ -1116,6 +1131,27 @@ def load_james_config() -> dict[str, Any]:
             "values for cpu16, cpu32, and mac36."
         )
     data["max_tool_output_characters"] = output_limits
+    profiles = data.get("hardware_profiles")
+    if profiles is not None:
+        if not isinstance(profiles, dict) or set(profiles) != hardware_names:
+            raise ValueError("hardware_profiles must define cpu16, cpu32, and mac36.")
+        for name, profile in profiles.items():
+            if not isinstance(profile, dict):
+                raise ValueError(f"hardware_profiles.{name} must be an object.")
+            for field in ("model", "chat_task"):
+                value = profile.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"hardware_profiles.{name}.{field} requires non-empty text.")
+            task = profile["chat_task"]
+            if Path(task).name != task or not task.endswith(".json") or not (ASSISTANT_TASKS_PATH / task).is_file():
+                raise ValueError(f"hardware_profiles.{name}.chat_task must name an existing task JSON.")
+            overrides = profile.get("cowork_models", {})
+            if not isinstance(overrides, dict) or any(
+                not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", key)
+                or not isinstance(value, str) or not value.strip()
+                for key, value in overrides.items()
+            ):
+                raise ValueError(f"hardware_profiles.{name}.cowork_models must map agent IDs to models.")
     markdown_settings = load_markdown_settings(WRAPP_MD_CONFIG_PATH)
     if not isinstance(data.get("main_db"), str) or not data["main_db"].strip():
         raise ValueError(f"{JAMES_CONFIG_PATH.name} requires a non-empty 'main_db'.")
@@ -1637,7 +1673,7 @@ def project_menu(config: dict[str, Any]) -> None:
                 pause()
 
 
-SETUP_MENU_LABELS = ("project", "language", "hardware", "ollama", "models", "james", "james_chat", "slash commands", "agents", "tools")
+SETUP_MENU_LABELS = ("project", "language", "hardware", "james", "james_chat", "slash commands", "agents", "tools", "ollama", "models")
 
 
 def render_setup_menu(config: dict[str, Any], selected_index: int) -> None:
@@ -1652,9 +1688,11 @@ def render_setup_menu(config: dict[str, Any], selected_index: int) -> None:
     print(f"language: {terminal.color('yellow', config['language'])}")
     print("-" * width)
     print()
+    print(f"{MENU_INDENT}{terminal.color('green', '[ change ]')}")
     for index, label in enumerate(labels):
         if index == 3:
             print()
+            print(f"{MENU_INDENT}{terminal.color('green', '[ info ]')}")
         marker = "> " if index == selected_index else "  "
         text = terminal.style(label, fg="yellow", bold=True) if index == selected_index else label
         print(f"{MENU_INDENT}{marker}{text}")
@@ -1765,27 +1803,27 @@ def setup_menu(config: dict[str, Any]) -> None:
             selected_index = (selected_index + 1) % len(SETUP_MENU_LABELS)
         elif key not in {"\r", "\n"}:
             continue
-        elif selected_index == 0:
+        elif SETUP_MENU_LABELS[selected_index] == "project":
             try:
                 project_menu(config)
             except ValueError as error:
                 Terminal().r(f"Error: {error}")
                 pause()
-        elif selected_index == 1:
+        elif SETUP_MENU_LABELS[selected_index] == "language":
             language_menu(config)
-        elif selected_index == 2:
+        elif SETUP_MENU_LABELS[selected_index] == "hardware":
             hardware_menu(config)
-        elif selected_index == 3:
+        elif SETUP_MENU_LABELS[selected_index] == "ollama":
             show_json_document(config, OLLAMA_CONFIG_PATH, "OLLAMA")
-        elif selected_index == 4:
+        elif SETUP_MENU_LABELS[selected_index] == "models":
             show_ollama_models(config)
-        elif selected_index == 5:
+        elif SETUP_MENU_LABELS[selected_index] == "james":
             show_james_config(config)
-        elif selected_index == 6:
+        elif SETUP_MENU_LABELS[selected_index] == "james_chat":
             show_json_document(config, CHAT_COMMANDS_CONFIG_PATH, "JAMES_CHAT")
-        elif selected_index == 7:
+        elif SETUP_MENU_LABELS[selected_index] == "slash commands":
             show_text_document(config, slash_commands_document_path(config), "SLASH COMMANDS")
-        elif selected_index == 8:
+        elif SETUP_MENU_LABELS[selected_index] == "agents":
             show_json_document(config, COWORK_AGENTS_CONFIG_PATH, "AGENTS")
         else:
             show_agent_tools(config)
@@ -1992,8 +2030,11 @@ def ollama_model_tools_support(models: list[str]) -> dict[str, bool | None]:
             pass
         return model, None
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        return dict(executor.map(check, models))
+    try:
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            return dict(executor.map(check, models))
+    except RuntimeError:
+        return dict(map(check, models))
 
 
 def pick_cowork_setting(config: dict[str, Any], session: CoworkSession, title: str,
@@ -2048,7 +2089,12 @@ def select_cowork_model(config: dict[str, Any], session: CoworkSession) -> None:
         wait_for_back(width)
         return
     print("Ověřuji podporu tools u nainstalovaných modelů...", flush=True)
-    support = ollama_model_tools_support(models)
+    try:
+        support = ollama_model_tools_support(models)
+    except (OSError, RuntimeError, ValueError) as error:
+        # Capability annotations are optional; a failed probe must not block selection.
+        Terminal().y(f"Tools support could not be checked: {error}")
+        support = dict.fromkeys(models)
     notes = {model: "[ tools ]" for model in models if support.get(model) is True}
     selected = pick_cowork_setting(config, session, "select model", models, session.model, notes=notes)
     if selected is not None:
@@ -2967,7 +3013,7 @@ def cowork_menu(config: dict[str, Any]) -> None:
     profile_list = tuple(profiles.values())
     project_directory = active_project_directory(config)
     sessions = {
-        profile.agent_id: cowork_session_from_profile(project_directory, profile)
+        profile.agent_id: cowork_session_from_profile(project_directory, profile, config)
         for profile in profile_list
     }
     plan_session = sessions.get("code") or sessions[profile_list[0].agent_id]
@@ -4565,6 +4611,9 @@ def chat_context_turns(config: dict[str, Any]) -> int:
 def chat_task_default(config: dict[str, Any]) -> str:
     """Return the hardware-appropriate configured task for a new Chat session."""
 
+    task = hardware_profile_settings(config).get("chat_task")
+    if task is not None:
+        return select_chat_task(task)
     defaults = load_chat_command_config().get("defaults")
     if not isinstance(defaults, dict):
         raise ValueError(f"Missing chat defaults in {CHAT_COMMANDS_CONFIG_PATH.name}.")
@@ -5767,7 +5816,7 @@ def run_chat(config: dict[str, Any]) -> None:
     try:
         chat_debug = chat_debug_default()
         active_task = chat_task_default(config)
-        active_model = chat_task_model(active_task)
+        active_model = hardware_default_model(config, fallback=chat_task_model(active_task))
     except ValueError as error:
         Terminal().print("white", str(error))
         pause()

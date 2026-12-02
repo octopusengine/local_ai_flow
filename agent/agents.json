@@ -4,7 +4,9 @@
     "light": {
       "log": true,
       "label": "Light AGENT session",
-      "system_prompt_files": ["cowork_coding.md"],
+      "system_prompt_files": [
+        "cowork_coding.md"
+      ],
       "description": "General local assistant with the light tool set.",
       "model": "qwen3.5:latest",
       "options": {
@@ -18,7 +20,9 @@
     "code": {
       "log": true,
       "label": "Coding session",
-      "system_prompt_files": ["cowork_coding.md"],
+      "system_prompt_files": [
+        "cowork_coding.md"
+      ],
       "description": "Agent for project analysis, edits and local verification.",
       "model": "gpt-oss:latest",
       "think": "medium",
@@ -33,7 +37,9 @@
     "code32": {
       "log": true,
       "label": "Coding session 32",
-      "system_prompt_files": ["cowork_coding32.md"],
+      "system_prompt_files": [
+        "cowork_coding32.md"
+      ],
       "description": "Agent for project analysis, edits and local verification with a 32K context window.",
       "model": "qwen3.8:27b-mlx",
       "think": "medium",
@@ -48,7 +54,9 @@
     "code64": {
       "log": true,
       "label": "Coding session 64",
-      "system_prompt_files": ["cowork_coding32.md"],
+      "system_prompt_files": [
+        "cowork_coding32.md"
+      ],
       "description": "Agent for project analysis, edits and local verification with a 256K context window.",
       "model": "inkling-2-mini:26b-a5b-nvfp4",
       "think": "medium",
@@ -63,7 +71,9 @@
     "hardware": {
       "log": true,
       "label": "Agent working with hardware",
-      "system_prompt_files": ["mcp_hardware.md"],
+      "system_prompt_files": [
+        "mcp_hardware.md"
+      ],
       "description": "Local agent for configured hardware actions and safe project inspection.",
       "model": "qwen3.5:latest",
       "think": "low",
@@ -78,7 +88,10 @@
     "artist": {
       "log": true,
       "label": "Agent artist",
-      "system_prompt_files": ["cowork_coding.md", "cowork_artist.md"],
+      "system_prompt_files": [
+        "cowork_coding.md",
+        "cowork_artist.md"
+      ],
       "description": "File-based visual artist for HTML and SVG, specializing in scalable vector graphics.",
       "model": "qwen3.5:latest",
       "options": {
@@ -108,7 +121,9 @@
     "musician": {
       "log": true,
       "label": "Agent musician",
-      "system_prompt_files": ["cowork_musician.md"],
+      "system_prompt_files": [
+        "cowork_musician.md"
+      ],
       "description": "Music agent for Sonic Pi Ruby compositions and MIDI conversion source, using text-file tools without code execution.",
       "model": "qwen3.5:latest",
       "options": {
@@ -122,7 +137,10 @@
     "nostr": {
       "log": true,
       "label": "Nostr agent",
-      "system_prompt_files": ["mcp_nostr.md", "mcp_nostr_chat.md"],
+      "system_prompt_files": [
+        "mcp_nostr.md",
+        "mcp_nostr_chat.md"
+      ],
       "description": "Local Nostr work agent with light tools, configured hardware actions, and policy-guarded NIP-17 tools.",
       "model": "qwen3.5:4b",
       "think": "low",

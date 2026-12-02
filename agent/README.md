@@ -17,6 +17,14 @@ Cowork reads the declarative profiles in [agents.json](agents.json).
 Each profile chooses a label, Ollama model, generation options, and a named
 tool profile. Options omitted from a profile inherit from
 [cli_agent.json](../cli_agent.json).
+Hardware model defaults live in `james/james.json` under `hardware_profiles`.
+The persisted `hardware` key selects the profile through James → Setup → hardware.
+Each profile declares `model` and `chat_task`; optional `cowork_models` maps agent
+IDs to model exceptions. CPU 16 GB uses Qwen 3.5, CPU 32 GB uses Qwen 3.8;
+Mac 36 GB preserves the agent-specific models, including Inkling and MLX.
+Chat and Cowork apply these defaults when opened. Manual model/task selections
+remain local to that session. Agent `model` fields remain fallback values for
+older James configurations without `hardware_profiles`.
 Each profile also declares `system_prompt_files`: a non-empty list of instruction
 file paths relative to `agents.json`. James loads and joins these files in the
 listed order. Missing or empty files are reported as configuration errors.

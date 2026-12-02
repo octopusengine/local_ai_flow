@@ -2010,12 +2010,12 @@ class JamesMenuTests(unittest.TestCase):
         with (
             patch.object(james, "render_setup_menu") as render_setup_menu,
             patch.object(james, "show_json_document") as show_json_document,
-            patch.object(james, "read_key", side_effect=["down"] * 2 + ["\r", " "]),
+            patch.object(james, "read_key", side_effect=["down"] * 8 + ["\r", " "]),
         ):
             james.setup_menu(config)
 
         self.assertEqual(render_setup_menu.call_args_list[0].args[-1], 0)
-        self.assertEqual(render_setup_menu.call_args_list[2].args[-1], 2)
+        self.assertEqual(render_setup_menu.call_args_list[8].args[-1], 8)
         show_json_document.assert_called_once_with(config, james.OLLAMA_CONFIG_PATH, "OLLAMA")
 
     def test_setup_cursor_wraps_from_first_option_to_last(self) -> None:
@@ -2024,19 +2024,19 @@ class JamesMenuTests(unittest.TestCase):
 
         with (
             patch.object(james, "render_setup_menu") as render_setup_menu,
-            patch.object(james, "show_agent_tools") as show_tools,
+            patch.object(james, "show_ollama_models") as show_tools,
             patch.object(james, "read_key", side_effect=["up", "\r", " "]),
         ):
             james.setup_menu(config)
 
-        self.assertEqual(render_setup_menu.call_args_list[1].args[-1], 8)
+        self.assertEqual(render_setup_menu.call_args_list[1].args[-1], 9)
         show_tools.assert_called_once_with(config)
 
     def test_setup_agents_remains_before_tools(self) -> None:
         config = james.load_james_config()
         with (patch.object(james, "render_setup_menu"),
               patch.object(james, "show_json_document") as show_document,
-              patch.object(james, "read_key", side_effect=["up", "up", "\r", "b"])):
+              patch.object(james, "read_key", side_effect=["up", "up", "up", "up", "\r", "b"])):
             james.setup_menu(config)
         show_document.assert_called_once_with(config, james.COWORK_AGENTS_CONFIG_PATH, "AGENTS")
 
@@ -2064,11 +2064,11 @@ class JamesMenuTests(unittest.TestCase):
         with (
             patch.object(james, "render_setup_menu") as render_setup_menu,
             patch.object(james, "show_ollama_models") as show_ollama_models,
-            patch.object(james, "read_key", side_effect=["down"] * 3 + ["\r", " "]),
+            patch.object(james, "read_key", side_effect=["down"] * 9 + ["\r", " "]),
         ):
             james.setup_menu(config)
 
-        self.assertEqual(render_setup_menu.call_args_list[3].args[-1], 3)
+        self.assertEqual(render_setup_menu.call_args_list[9].args[-1], 9)
         show_ollama_models.assert_called_once_with(config)
 
     def test_ollama_models_runs_ollama_list(self) -> None:
@@ -2096,7 +2096,7 @@ class JamesMenuTests(unittest.TestCase):
         with (
             patch.object(james, "render_setup_menu"),
             patch.object(james, "show_text_document") as show_text_document,
-            patch.object(james, "read_key", side_effect=["down"] * 6 + ["\r", " "]),
+            patch.object(james, "read_key", side_effect=["down"] * 5 + ["\r", " "]),
         ):
             james.setup_menu(config)
 
@@ -2110,7 +2110,7 @@ class JamesMenuTests(unittest.TestCase):
         with (
             patch.object(james, "render_setup_menu"),
             patch.object(james, "show_json_document") as show_json_document,
-            patch.object(james, "read_key", side_effect=["down"] * 5 + ["\r", " "]),
+            patch.object(james, "read_key", side_effect=["down"] * 4 + ["\r", " "]),
         ):
             james.setup_menu(config)
 
@@ -2837,7 +2837,8 @@ class JamesCoworkTests(unittest.TestCase):
         profiles = james.load_cowork_agents_config()
         self.assertEqual(session.project_directory, project_directory)
         self.assertEqual(session.agent_id, "light")
-        self.assertEqual(session.model, profiles["light"].model)
+        self.assertEqual(session.model, james.hardware_default_model(
+            config, agent_id="light", fallback=profiles["light"].model))
         self.assertEqual(session.tool_schema_profile, "light")
         self.assertFalse(session.run_confirm)
         self.assertTrue(session.db_enabled)
