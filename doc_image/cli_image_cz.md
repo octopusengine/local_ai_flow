@@ -1,6 +1,6 @@
 # cli_image.py — český návod
 
-`cli_image.py` je konzolový nástroj pro práci s obrázky pomocí `QwenImage21Pipeline` z knihovny Diffusers. Umí vytvořit obrázek z textového zadání, upravit jeden existující obrázek, stejným zadáním upravit více souborů nebo vytvořit společný výsledek z několika referencí. Tento návod popisuje implementaci skriptu ve verzi `0.91` a runner `runner_image.py` ve verzi `v0.82`.
+`cli_image.py` je konzolový nástroj pro práci s obrázky pomocí `QwenImage21Pipeline` z knihovny Diffusers. Umí vytvořit obrázek z textového zadání, upravit jeden existující obrázek, stejným zadáním upravit více souborů nebo vytvořit společný výsledek z několika referencí. Tento návod popisuje implementaci skriptu ve verzi `0.92` a runner `runner_image.py` ve verzi `v0.92`.
 
 ## 1. Soubory a příprava
 
@@ -77,6 +77,8 @@ Cestu k modelu upravte podle počítače. Ve Windows lze v JSONu použít např�
 | `output.format` | `"png"` | `png`, `jpg` nebo `jpeg`; přijímá i velká písmena či úvodní tečku. |
 | `generation.width` | `1024` | Šířka pro generování a spojení referencí, celé číslo alespoň 1. |
 | `generation.height` | `1024` | Výška pro generování a spojení referencí, celé číslo alespoň 1. |
+| `-P`, `--portrait` | Orientace na výšku. |
+| `-L`, `--landscape` | Orientace na šířku. |
 | `generation.num_inference_steps` | `30` | Počet kroků výpočtu, celé číslo alespoň 1. |
 | `generation.seed` | `null` | Počáteční seed; `null` znamená náhodný seed pro každý výstup. Používejte celé číslo nebo `null`. |
 | `generation.strength` | `1.0` | Řízení počáteční hodnoty sigma při editaci a spojení referencí; rozsah 0 až 1. |
@@ -165,8 +167,10 @@ První příkaz složí zadání `pes\n\nvelký černý`.
 | `-s`, `--seed ČÍSLO` | Přepíše seed z JSONu. |
 | `-t`, `--steps POČET` | Přepíše počet kroků, minimálně 1. |
 | `-r`, `--strength HODNOTA` | Síla v rozsahu 0 až 1 pro editaci a merge. |
-| `-W`, `--width PIXELY` | Šířka pro generování a merge, minimálně 1. |
-| `-H`, `--height PIXELY` | Výška pro generování a merge, minimálně 1. |
+| `-W`, `--width PIXELY` | Šířka výstupu, minimálně 1. |
+| `-H`, `--height PIXELY` | Výška výstupu, minimálně 1. |
+| `-P`, `--portrait` | Orientace na výšku. |
+| `-L`, `--landscape` | Orientace na šířku. |
 | `-e`, `--edit OBRÁZEK` | Editace konkrétního vstupního obrázku. Cesta je povinná. |
 | `-a`, `--all` | Hromadná editace obrázků z `./src` do `./dest`. |
 | `--src ADRESÁŘ`, `--dest ADRESÁŘ` | Přepíšou zdrojový a cílový adresář pro `-a`. |
@@ -223,7 +227,13 @@ python cli_image.py -e ./src/foto.jpg -N 3 -p ./prompts/uprava.txt -s 200 -t 35 
 
 Vzniknou tři varianty s hodnotami seedu 200, 201 a 202. Každá vychází ze stejného původního obrázku, nikoli z výsledku předchozí úpravy.
 
-`-W` a `-H` se při editaci jednoho obrázku nepředávají pipeline. Rozměry výsledku zde určuje pipeline z editovacího vstupu. Skript sice nastavenou velikost vypisuje, ale tento výpis neznamená, že se při editaci uplatní.
+Při editaci bez `-W`, `-H`, `-P` a `-L` určuje rozměry pipeline podle vstupu. Jakmile zadáte některý z těchto přepínačů, CLI předá oba rozměry. Nezadanou šířku či výšku převezme z konfigurace. `-P` nebo `-L` podle potřeby prohodí šířku a výšku. Čtverec zůstane čtvercem. Obě orientace nelze zadat současně.
+
+```sh
+python cli_image.py -e ./src/img2.png -W 1024 -H 768 -P -p "Polished metal." -n ./dest/metal_portrait
+```
+
+V tomto příkladu dostane pipeline rozměry 768 × 1024. Konfigurace na disku se nezmění.
 
 Samotné `-e` bez cesty není platný příkaz. Pro vstup z uvedeného JSONu proto použijte například `-e ./src/image.png`.
 
@@ -253,7 +263,7 @@ V tomto režimu:
 
 - `-N` nemění počet úprav; vzniká právě jeden výstup pro každý vybraný soubor.
 - `-f`, `--name` a `output.format` neurčují názvy ani formáty výsledků.
-- `-W` a `-H` se při editaci nepoužívají.
+- Stejně jako u jednoho obrázku můžete zadat rozměry a orientaci pro celou dávku (viz kapitola 6).
 - Vstupy jsou seřazené podle cest. Pevný seed je v režimu `-a` stejný pro všechny vstupy. Bez pevného seedu dostane každý vstup náhodný seed.
 
 Pokud jedna úprava selže, skript pokračuje dalšími soubory. Na konci vypíše počty úspěchů a chyb; při alespoň jedné chybě vrátí návratový kód 1.
@@ -450,7 +460,7 @@ python runner_image.py --version
 
 Příponu `.txt` lze vynechat. Runner nejprve hledá zadanou cestu vůči svému adresáři, potom stejné jméno ve `flow/`. Bez argumentu vybere první `flow/*.txt` podle abecedního pořadí; nezobrazuje výběrové menu.
 
-`--dry-run` vypíše rozvinuté příkazy a všechny iterace, ale nespustí je ani nenačte model. Přesto vyhodnocuje proměnné, čte soubory pro `@join` a prochází adresáře pro `@prefix`. Neověřuje existenci obrázků předaných samotnému CLI.
+`--dry-run` vypíše rozvinuté příkazy a všechny iterace, ale nespustí je ani nenačte model. Přesto vyhodnocuje proměnné, čte soubory pro `@join` a prochází adresáře pro `@prefix`. Neověřuje existenci obrázků předaných samotnému CLI. Adresáře v `@files_in_dir` ale musí existovat. Náhodné volby se při dalším spuštění losují znovu.
 
 Příkazy se spouštějí z adresáře runneru, i když flow leží v podadresáři. Příkazy začínající `python`, `python3` nebo `py` používají stejný interpret a prostředí jako runner.
 
@@ -541,11 +551,21 @@ Pravidla výběru:
 - Názvy se seřadí a odstraní se duplicity. Při stejném názvu ve více adresářích se obsah načítá z prvního nalezeného podle pořadí konfigurace.
 - Pokud nic neodpovídá, runner skončí chybou. Prefix je v hlavičce pevný text; proměnné v `@prefix` se nedosazují.
 
-Výběr `@prefix` probíhá při načítání celého flow, tedy i u bloků za `@exit`.
+V hlavičce `@for` výběr `@prefix` probíhá při načítání celého flow, tedy i u bloků za `@exit`.
 
 Při načítání runner vypíše například `@prefix("d_"): Loaded 3 matching prompt files.` Počet odpovídá unikátním vybraným názvům po odstranění duplicit. Před každou iterací vypíše záhlaví s aktuálním názvem a pořadím, například `[for D=d_bunda 1/3]`. Report i pořadí se zobrazují při běžném běhu i s `--dry-run`; u vnořených cyklů se pořadí vztahuje ke konkrétnímu cyklu `@prefix`.
 
 ### 14.6 @join: skládání promptů
+
+Runner při načítání flow i textových souborů přes `@join` ignoruje uzavřené
+HTML komentáře `<!-- vlastní poznámka -->`, včetně víceřádkových.
+Obsah komentáře se nepředává do výsledného promptu. Například
+`A red coat. <!-- příště zkusit modrou --> Soft daylight.` zachová jen
+popis kabátu a světla. Čísla řádků flow pro hlášení chyb zůstávají zachována.
+Text se nejprve dekóduje s podporou UTF-8/BOM a stávajících náhradních
+kódování, takže komentáře lze používat i v souborech s českou diakritikou.
+Toto zpracování platí pro soubory načítané runnerem; soubory předané přímo
+do `cli_image.py` přes `-p` nebo `-b` runner nečte.
 
 ```text
 $intro = "Realistická fotografie."
@@ -562,7 +582,7 @@ Jednotlivé části se oříznou na okrajích a spojí jedním odřádkováním 
 | `./prom/detail.txt` | Obsah UTF-8 souboru; relativně k runneru. |
 | `/d_saty` nebo `"/${D}"` | Obsah promptu podle `prompt_file`. |
 
-Uvozovky obvykle znamenají text: `"./prom/detail.txt"` vloží samotnou cestu. Výjimkou je přesná zkratka `/název`, která se načte i v uvozovkách. Prázdný text, chybějící soubor nebo prázdný soubor způsobí chybu.
+V uvozovkách runner načte zkratku `/název` i existující cestu s příponou `.txt`, například `"./prom/můj detail.txt"`. Pokud taková cesta neexistuje, vloží ji jako doslovný text. U cesty bez uvozovek ohlásí chybějící soubor jako chybu. Chybou je i prázdný argument nebo prázdný soubor.
 
 ### 14.7 @files: reference pro merge a návazné kroky
 
@@ -587,3 +607,107 @@ Při `output.overwrite: false` může kolize změnit skutečně uložený název
 Při nenulovém návratovém kódu příkazu runner skončí chybou a další příkazy nespustí. Chyby syntaxe, proměnných a souborů uvádějí související flow a řádek, pokud je tato informace dostupná.
 
 Každý příkaz `python cli_image.py ...` spustí samostatný proces a znovu načte model. Runner mezi příkazy model nesdílí; cykly jsou sekvenční. Pro více variant se stejnými parametry je proto vhodné `-N`, které model načte jednou. Po běžném ukončení procesu jeho paměť uvolní operační systém. Při násilném ukončení pouze runneru může zůstat běžet potomek `cli_image.py`; runner nyní nemá vlastní obsluhu úklidu potomků.
+
+### 14.9 Náhodný výběr pomocí `@random`
+
+Runner losuje při každém provedení přiřazení. Chcete-li porovnat šest barev stejného střihu, vylosujte střih před cyklem. Pro nový střih v každé iteraci přesuňte přiřazení dovnitř cyklu. Výběry se mohou opakovat.
+
+```text
+$M = @random in @prefix("modc_")
+$A = @random in a_25wb,a_35wb,a_55wb,a_75wb
+$R = @random in r_afro,r_asian,r_east,r_euro,r_mixed,r_nord
+$model = @join("/${A}", "/${R}")
+@for K in col_red,col_black,col_gray,col_white,col_lime,col_fuchsia
+    $C = @join("/${K}")
+    $dress = @render("/${M}", color=$C)
+    $P = @join(/is_foto, $model, $dress, /p_stand, /l_day)
+    python cli_image.py -P -p $P -s 42 -n ./dest/${M}_${K}_${A}_${R}
+@endfor
+```
+
+Proměnná `$M` obsahuje název střihu, `$K` název barvy a `$C` její slovní popis. V celé sérii zůstane stejný popis modelky, póza i seed. Podobu tváře může model mezi výstupy změnit.
+
+Lze losovat i z rozsahu, například `$T = @random in 6..12 step 2`. Seed `-s 42` řídí generování obrázku. Losování runneru probíhá nezávisle, a to i při `--dry-run`. Pro přesné zopakování výběru nahraďte losování konkrétními názvy z výpisu.
+
+### 14.10 Parametrické fragmenty s `@render`
+
+V souboru šablony označte místo pro dosazení jako `{{color}}`. V proměnných flow dál používejte `$C` nebo `${C}`. Například začátek [effc_glass.txt](../prom/effc_glass.txt) zní:
+
+> Render the subject in transparent glass tinted {{color}} throughout.
+
+Pro pevnou barvu stačí `$effect = @render(/effc_glass, color="ruby red")`. Pro barvu z knihovny nejprve načtěte její popis přes `@join`:
+
+```text
+$img = "./src/img2.png"
+$C = @join(/col_cobalt)
+$effect = @render(/effc_glass, color=$C)
+$P = @join(/edit_artifact, $effect)
+python cli_image.py -M turbo -e $img -p $P -s 42 -n ./dest/img2_glass_cobalt
+```
+
+Výsledný text začíná slovy „Render the subject in transparent glass tinted electric cobalt blue throughout.“ Samotné `@join(/effc_glass)` by ponechalo značku `{{color}}` v textu.
+
+| Prefix | Obsah | Jak ho použít |
+| --- | --- | --- |
+| `col_` | Slovní popis barvy | `$C = @join(/col_lime)` |
+| `modc_` | Střih šatů | `$D = @render(/modc_opal, color=$C)` |
+| `effc_` | Materiál artefaktu | `$E = @render(/effc_rustpaint, color=$C)` |
+
+Vlastní šablonu můžete uložit do adresáře z `prompt_file`. Například pro text `A {{color}} coat with {{trim}} buttons and a {{color}} belt.` v `prom/coat.txt` použijte `$D = @render(/coat, color="dark blue", trim="brass")`. Každý parametr zadejte jednou. Runner nahradí všechny jeho výskyty v jednom průchodu. Chybějící, prázdný, neznámý nebo duplicitní argument vyvolá chybu na řádku přiřazení.
+
+### 14.11 Obrázky z adresáře a náhodný materiál
+
+`@files_in_dir` čte přímo zadaný adresář. Relativní cesta začíná u `runner_image.py`. Vybírá PNG, JPG a JPEG bez ohledu na velikost písmen přípony. Podadresáře vynechá. Pokud adresář chybí nebo neobsahuje vhodné soubory, skončí chybou i při `--dry-run`.
+
+**Jeden náhodný obrázek pro editaci.** Do `src/artifacts` vložte alespoň jeden obrázek. V následujícím flow se nezávisle losuje vstup, materiál a barva.
+
+```text
+$img = @random in @files_in_dir("./src/artifacts")
+$E = @random in @prefix("effc_")
+$K = @random in @prefix("col_")
+$C = @join("/${K}")
+$effect = @render("/${E}", color=$C)
+$P = @join(/edit_artifact, $effect)
+python cli_image.py -M turbo -e $img -p $P -n ./dest/${E}_${K}
+```
+
+**Všechny obrázky jako reference pro jeden výstup.** Bez `@random in` vrátí funkce seznam cest seřazený podle názvu bez ohledu na velikost písmen. Pro merge použijte nejvýše deset obrázků.
+
+```text
+$refs = @files_in_dir("./src/artifacts")
+python cli_image.py -m --files $refs -p "Arrange the referenced artifacts in a single gallery." -n ./dest/gallery
+```
+
+### 14.12 Oddělení efektů prostředí a objektu
+
+V prvním adresáři připravte náčrty prostorů, ve druhém náčrty objektů. Pořadí v `@files` odpovídá rolím v [/edit2x](../prom/edit2x.txt).
+
+```text
+$envImg = @random in @files_in_dir("./src/environment")
+$objImg = @random in @files_in_dir("./src/artifacts")
+$refs = @files($envImg, $objImg)
+$raw = @join(/eff_ice)
+$env = @env_effect($raw)
+$C = @join(/col_red)
+$obj = @render(/effc_chippedmetal, color=$C)
+$P = @join(/edit2x, "ENVIRONMENT (image 1 only)", $env, /bru_tree, "SUBJECT (image 2 only)", $obj)
+python cli_image.py -L -M turbo -m --files $refs -p $P -s 42 -n ./dest/ice_red_metal
+```
+
+`@env_effect($raw)` odstraní úvodní `EFFECT:` nebo `**EFFECT:**` a nahradí samostatné anglické slovo `subject` slovem `architecture` bez ohledu na velikost písmen. Původní fragment zůstane beze změny. Jde o textovou úpravu promptu. Model může oba materiály stále částečně smíchat.
+
+### 14.13 Hotová flow k vyzkoušení
+
+| Soubor | Co porovnává |
+| --- | --- |
+| [flow_effc.txt](../flow/flow_effc.txt) | Kobaltové sklo na vstupu `./src/img2.png` |
+| [flow_effc_test.txt](../flow/flow_effc_test.txt) | Všechny `effc_*` na stejném artefaktu se stejnou barvou a seedem |
+| [flow_modc.txt](../flow/flow_modc.txt) | Náhodný střih, barvu a popis modelky |
+| [flow_modc_test.txt](../flow/flow_modc_test.txt) | Šest barev stejného střihu při seedu 42 |
+
+Nejdřív si v kořeni projektu vypište výsledné prompty. Pro generování vynechte `--dry-run`. U obou flow s artefaktem předem upravte `$img` podle umístění svého obrázku.
+
+```sh
+python runner_image.py flow_effc_test.txt --dry-run
+python runner_image.py flow_modc_test.txt --dry-run
+```
