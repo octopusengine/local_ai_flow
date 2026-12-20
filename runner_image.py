@@ -34,7 +34,9 @@ Pick one random value each time an assignment executes (also inside loops):
     $D = @random in @prefix("d_")
     $D = @random in d_dress,d_other,d_coat
     $T = @random in 10..30 step 5
-The same value sources as @for are supported, including variables.
+In addition to @for sources, pick a single PNG/JPG/JPEG path (no recursion):
+    $img = @random in @files_in_dir("./src/artifacts")
+    python cli_image.py -e $img -p "Render in glass."
 Selections may repeat. The cli_image.py -s seed does not seed these choices.
 
 Blank lines and lines beginning with # are ignored.
@@ -45,7 +47,17 @@ Join any number of UTF-8 files and text variables with a single newline:
     $base1 = @join($intro, "./prom/e_male.txt", "./prom/d_bikni.txt")
     $base2 = @join($intro, /p_dance, ./prompts/another.txt, "kresba")
 
-Standalone variables and quoted text insert text. Other arguments are file
+Retarget a subject effect to the architecture in the first reference:
+    $raw = @join(/eff_ice)
+    $env = @env_effect($raw)
+
+Render a template with required {{name}} parameters in one pass:
+    $color = @join(/col_red)
+    $dress = @render(/modc_acrylicpleat, color=$color)
+    $dress = @render("/${M}", color="deep blue")
+
+Standalone variables and quoted text insert text, except for quoted
+prompt names and existing .txt paths. Other arguments are file
 paths relative to the runner directory. /name searches the prompt_file array
 in cli_image.json in order. Each array entry is a directory.
 With no config, /name reads ./prom/name.txt.
@@ -55,6 +67,11 @@ Select merge references without reading their contents:
     python cli_image.py -m --files $files -p "A graphic." -n ./dest/result
 Each path is passed as a separate argument. Paths without an extension use
 output.format from cli_image.json. Reference order is preserved.
+Load all PNG/JPG/JPEG images directly from a directory (no recursion):
+    $refs = @files_in_dir("./src/m1")
+    python cli_image.py -m --files $refs -p "A graphic."
+Relative directories use the runner directory. Names are sorted ignoring case.
+Directory paths may contain variables. Missing or empty directories are errors.
 Loop list variables are resolved at runtime without splitting their contents:
     @for B in $base1, $base2, $base3
         python cli_image.py -b "$B" -p "A person."
@@ -77,7 +94,7 @@ from prompt_paths import find_prompt, prompt_entries
 
 ROOT = Path(__file__).resolve().parent
 FLOW_DIR = ROOT / "flow"
-VERSION = "v0.82"
+VERSION = "v0.92"
 
 # Keep runner diagnostics and expanded prompts Unicode-safe on supported terminals.
 for _stream in (sys.stdout, sys.stderr):
@@ -480,13 +497,55 @@ def expand_command(
 
 def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
     """Join file contents, short prompts, and text without reinterpreting them."""
+    if value.startswith("@render"):
+        return render_template(value, variables)
+    if value.startswith("@env_effect"):
+        token = value.removeprefix("@env_effect").strip()
+        if not (token.startswith("(") and token.endswith(")")
+                and VARIABLE_RE.fullmatch(token[1:-1].strip())):
+            raise FlowError("expected @env_effect($variable)")
+        effect = replace_variables(token[1:-1].strip(), variables).strip()
+        effect = re.sub(r"^\**EFFECT:\**\s*", "", effect, flags=re.I)
+        if not effect:
+            raise FlowError("empty environment effect")
+        return re.sub(r"\bsubject\b", "architecture", effect, flags=re.I)
     if value.startswith("@random"):
         match = re.fullmatch(r"@random\s+in\s+(.*)", value)
         if not match:
             raise FlowError('expected @random in VALUES')
-        values = parse_for_values(match.group(1))
+        source = match.group(1).strip()
+        if source.startswith("@files_in_dir"):
+            return random.choice(evaluate_assignment(source, variables))
+        values = parse_for_values(source)
         # Resolve each item separately, preserving commas inside variable values.
         return random.choice([replace_variables(item, variables) for item in values])
+    if value.startswith("@files_in_dir"):
+        match = re.fullmatch(r"@files_in_dir\s*\((.*)\)", value)
+        if not match:
+            raise FlowError('expected @files_in_dir("./src")')
+        try:
+            tokens = shlex.split(match.group(1))
+        except ValueError as exc:
+            raise FlowError(f"invalid @files_in_dir argument: {exc}") from exc
+        if len(tokens) != 1:
+            raise FlowError("@files_in_dir requires one directory path")
+        directory_name = replace_variables(tokens[0], variables)
+        if not directory_name.strip():
+            raise FlowError("@files_in_dir contains an empty directory path")
+        directory = Path(directory_name)
+        if not directory.is_absolute():
+            directory = ROOT / directory
+        try:
+            paths = sorted(
+                (path for path in directory.iterdir()
+                 if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg"}),
+                key=lambda path: (path.name.casefold(), path.name),
+            )
+        except OSError as exc:
+            raise FlowError(f"cannot read @files_in_dir directory {directory_name}: {exc}") from exc
+        if not paths:
+            raise FlowError(f"@files_in_dir found no PNG/JPG/JPEG images in {directory_name}")
+        return FileList([str(path) for path in paths])
     if value.startswith("@files"):
         match = re.fullmatch(r"@files\s*\((.*)\)", value)
         if not match:
@@ -509,14 +568,16 @@ def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
         return FileList(paths)
     if not value.startswith("@join"):
         return replace_variables(value, variables)
-    match = re.fullmatch(r"@join\s*\((.*)\)", value)
-    if not match:
-        raise FlowError("expected @join(file1, $variable, ...)")
+    return join_fragments(value, variables)
+
+
+def split_arguments(body: str) -> list[str]:
+    """Split only at unquoted commas, retaining quotes for shlex."""
     arguments = []
     current = []
     quote = None
     escaped = False
-    for char in match.group(1):
+    for char in body:
         if escaped:
             current.append(char)
             escaped = False
@@ -535,6 +596,52 @@ def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
         else:
             current.append(char)
     arguments.append("".join(current).strip())
+    return arguments
+
+
+def render_template(value: str, variables: dict[str, str]) -> str:
+    match = re.fullmatch(r"@render\s*\((.*)\)", value)
+    if not match:
+        raise FlowError('expected @render(/fragment, color="red")')
+    source, *args = split_arguments(match.group(1))
+    try:
+        names = shlex.split(source)
+    except ValueError as exc:
+        raise FlowError(f"@render: {exc}") from exc
+    if len(names) != 1:
+        raise FlowError("@render requires one /fragment name")
+    name = replace_variables(names[0], variables)
+    if not re.fullmatch(r"/[A-Za-z0-9_-]+", name):
+        raise FlowError("@render requires a /fragment name")
+    template = join_fragments(f"@join({name})", variables)
+    params = {}
+    for arg in args:
+        key, sep, raw = arg.partition("=")
+        key = key.strip()
+        if not sep or not re.fullmatch(r"[A-Za-z_]\w*", key) or key in params:
+            raise FlowError(f"@render {name}: invalid or duplicate argument {arg}")
+        try:
+            tokens = shlex.split(raw)
+        except ValueError as exc:
+            raise FlowError(f"@render {name}: {exc}") from exc
+        if len(tokens) != 1:
+            raise FlowError(f"@render {name}: expected one value for {key}")
+        params[key] = replace_variables(tokens[0], variables).strip()
+        if not params[key]:
+            raise FlowError(f"@render {name}: empty {key}")
+    slot = re.compile(r"{{\s*([A-Za-z_]\w*)\s*}}")
+    required = set(slot.findall(template))
+    if required != params.keys():
+        raise FlowError(f"@render {name}: missing {sorted(required - params.keys())}, "
+                        f"unknown {sorted(params.keys() - required)}")
+    return slot.sub(lambda m: params[m[1]], template)
+
+
+def join_fragments(value: str, variables: dict[str, str]) -> str:
+    match = re.fullmatch(r"@join\s*\((.*)\)", value)
+    if not match:
+        raise FlowError("expected @join(file1, $variable, ...)")
+    arguments = split_arguments(match.group(1))
     if arguments == [""]:
         raise FlowError("@join requires a comma-separated list of files or variables")
     if any(not argument for argument in arguments):
@@ -575,6 +682,13 @@ def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
                     raise FlowError(f"cannot read @join prompt {expanded}: {exc}") from exc
                 if not text:
                     raise FlowError(f"@join prompt is empty: {expanded}")
+            elif expanded.lower().endswith(".txt") and (ROOT / expanded).is_file():
+                try:
+                    text = read_flow_text(ROOT / expanded).strip()
+                except (OSError, UnicodeError) as exc:
+                    raise FlowError(f"cannot read @join file {expanded}: {exc}") from exc
+                if not text:
+                    raise FlowError(f"@join file is empty: {expanded}")
             else:
                 text = expanded
         else:

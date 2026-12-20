@@ -11,7 +11,7 @@ from diffusers import QwenImage21Pipeline
 
 
 CONFIG_FILE = "cli_image.json"
-VERSION = "0.91"
+VERSION = "0.92"
 
 # Keep console output Unicode-safe, especially on Windows terminals.
 for _stream in (sys.stdout, sys.stderr):
@@ -362,6 +362,8 @@ def edit_image(
     steps,
     strength,
     generator,
+    width=None,
+    height=None,
 ):
     sigmas = build_sigmas(steps, strength)
 
@@ -370,6 +372,11 @@ def edit_image(
         "image": input_image,
         "generator": generator,
     }
+
+    if width is not None:
+        kwargs["width"] = width
+    if height is not None:
+        kwargs["height"] = height
 
     if sigmas is None:
         kwargs["num_inference_steps"] = steps
@@ -448,6 +455,15 @@ def select_merge_inputs(files, src_dir, output_format):
     if len(input_files) > 10:
         raise ValueError("Qwen-Image supports up to 10 reference images.")
     return input_files
+
+
+def orient_dimensions(width, height, orientation):
+    """Swap dimensions when needed; square images keep their size."""
+    if (orientation == "portrait" and width > height) or (
+        orientation == "landscape" and height > width
+    ):
+        return height, width
+    return width, height
 
 
 def create_parser():
@@ -544,6 +560,16 @@ def create_parser():
         type=int,
         default=None,
         help="Override generation height",
+    )
+
+    orientation = parser.add_mutually_exclusive_group()
+    orientation.add_argument(
+        "-P", "--portrait", dest="orientation", action="store_const", const="portrait",
+        help="Swap final width/height if needed for portrait (squares unchanged; config is not modified)",
+    )
+    orientation.add_argument(
+        "-L", "--landscape", dest="orientation", action="store_const", const="landscape",
+        help="Swap final width/height if needed for landscape (squares unchanged; config is not modified)",
     )
 
     parser.add_argument(
@@ -984,6 +1010,13 @@ def main():
 
     if args.height is not None:
         height = args.height
+
+    width, height = orient_dimensions(width, height, args.orientation)
+    edit_dimensions = (
+        {"width": width, "height": height}
+        if args.orientation is not None or args.width is not None or args.height is not None
+        else {}
+    )
 
     if args.strength is not None:
         strength = args.strength
@@ -1435,6 +1468,7 @@ def main():
                     steps=num_inference_steps,
                     strength=strength,
                     generator=generator,
+                    **edit_dimensions,
                 )
 
                 output_path = save_image(
@@ -1565,6 +1599,7 @@ def main():
                     steps=num_inference_steps,
                     strength=strength,
                     generator=generator,
+                    **edit_dimensions,
                 )
 
                 output_path = save_image(
