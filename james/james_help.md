@@ -81,9 +81,8 @@ and the [Ollama model](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4).
 
 ## Cowork
 
-On `mac36`, Muse powers `code_muse` (256K), `code_muse_1m` (1,048,576
-tokens) and `image_prompter_muse` (64K). Inkling remains assigned to
-`code64` (256K) and `image_prompter` (64K). Agents without a
+On `mac36`, Muse powers `code_muse` (Coding session 128, 128K). Inkling remains assigned to
+`code64` (256K) and `image_prompter` (64K). The image prompter uses 16K on CPU 16 GB, 32K on CPU 32 GB and 64K on Mac 36 GB with the default models. Changing models applies `image_prompter_contexts` again (fallback 16K). Agents without a
 `cowork_models` entry use the hardware profile's model, as on CPU.
 
 The profile determines its model and available tools. Follow the displayed

@@ -1,0 +1,12 @@
+Rezervace místnosti a oprava chyby
+
+Ve složce rezervace/ vytvoř malý projekt pro Python 3 bez externích knihoven. Začni uložením této výchozí implementace do kalendar.py:
+
+def kolize(a, b):
+    return a[0] <= b[1] and b[0] <= a[1]
+
+Časy jsou celé minuty od půlnoci. Rezervace 09:00–10:00 a 10:00–11:00 se smějí potkat na hranici. Napiš nejdřív regresní test, spusť ho nad výchozím kódem a zaznamenej výsledek. Potom oprav funkci bez změny jejího rozhraní.
+
+Do stejného modulu doplň funkci rezervuj(plan, zacatek, konec). Plan je seznam dvojic pro jednu místnost. Při úspěchu vlož dvojici do plánu, seřaď ho podle začátku a vrať True. Při kolizi vrať False a zachovej původní plán. Pro neplatný interval vyvolej ValueError. Platí 0 <= zacatek < konec <= 1440.
+
+Do demo.py přidej příklad se dvěma navazujícími schůzkami a jednou zamítnutou. Otestuj také vnořený interval, shodné rezervace, obrácené pořadí vkládání a nulovou délku. Spusť celou sadu i demo. Stručně popiš příčinu chyby a dolož rozdíl před opravou a po ní.

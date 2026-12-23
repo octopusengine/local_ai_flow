@@ -21,7 +21,7 @@ Hardware model defaults live in `james/james.json` under `hardware_profiles`.
 The persisted `hardware` key selects the profile through James → Setup → hardware.
 Each profile declares `model` and `chat_task`; optional `cowork_models` maps agent
 IDs to model exceptions. CPU 16 GB uses Qwen 3.5, CPU 32 GB uses Qwen 3.8;
-Mac 36 GB assigns [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) to `code64` and `image_prompter`, and [Muse Glimmer](../assistant/models/muse-glimmer-1.5.md) to `code_muse`, `code_muse_1m` and `image_prompter_muse`.
+Mac 36 GB assigns [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) to `code64` and `image_prompter`, and [Muse Glimmer](../assistant/models/muse-glimmer-1.5.md) to `code_muse`. The single `image_prompter` uses `image_prompter_contexts` in each hardware profile. Unlisted models use 16K.
 Chat and Cowork apply these defaults when opened. Manual model/task selections
 remain local to that session. Agent `model` fields remain fallback values for
 older James configurations without `hardware_profiles`.
@@ -55,6 +55,12 @@ The subsequent review receives the same thinking setting as the main run.
   [cowork_coding32.md](cowork_coding32.md). **Coding session 64** uses those
   instructions and tools with a 256K context window and a 32K output limit.
   The existing menu label and profile ID `code64` are retained.
+  **Coding session 128** uses a 128K window. All four coding sessions read
+  `coding_instructions` from the selected hardware profile in `james/james.json`.
+  `compact` (default) uses the catalog prompt. `extended` appends
+  [coding workflows](cowork_coding_extended.md) for one-shot, interactive
+  and Cowork plan work. This setting leaves the model, context size, tools
+  and permissions unchanged. Setup-info lists the active prompt files.
 - **Agent working with hardware** is a deliberately restricted local agent for
   configured external hardware plus safe project inspection and diagnostics.
   It can obtain local date/time and run the fixed network diagnostic, but it

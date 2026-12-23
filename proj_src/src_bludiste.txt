@@ -1,0 +1,17 @@
+Hledání cesty v bludišti
+
+Ve složce bludiste/ vytvoř program pro Python 3 bez externích knihoven. Odděl načtení a validaci mapy, hledání cesty a příkazové rozhraní do samostatných modulů. Spuštění ze složky bludiste/ má fungovat jako python main.py mapa.txt vysledek.txt.
+
+Ulož do mapa.txt tuto mapu:
+
+#######
+#S#..C#
+#.#.#.#
+#...#.#
+#######
+
+Znak # je zeď, tečka volné pole, S start a C cíl. Pohyb je možný jen nahoru, doprava, dolů a doleva. Najdi nejkratší cestu. Při shodě používej uvedené pořadí směrů při procházení do šířky. Do výstupní mapy vyznač mezilehlá pole cesty hvězdičkami, zachovej S a C. Na terminál vypiš počet kroků. Na ukázce očekávám 8 kroků a 7 hvězdiček.
+
+Odmítni nepravoúhlou mapu, neznámý znak a nesprávný počet startů nebo cílů. Rozliš neplatný vstup od platné mapy bez řešení. V obou případech skonči s nenulovým kódem a nepřepiš již existující výsledek.
+
+Přidej automatické testy včetně sousedního startu a cíle, dvou stejně krátkých cest a nedostupného cíle. Spusť je i ukázkový příkaz, přečti uložený výsledek a stručně vysvětli, proč algoritmus najde nejkratší cestu.

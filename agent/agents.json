@@ -70,51 +70,19 @@
     },
     "code_muse": {
       "log": true,
-      "label": "Muse code64 256K",
+      "label": "Coding session 128",
       "system_prompt_files": [
         "cowork_coding32.md"
       ],
-      "description": "Agent for project analysis, edits and local verification with a 256K context window.",
+      "description": "Agent for project analysis, edits and local verification with a 128K context window.",
       "model": "muse-glimmer-1.5:30b",
       "options": {
-        "num_ctx": 262144,
+        "num_ctx": 131072,
         "num_predict": 32768,
         "temperature": 0.3,
         "repeat_penalty": 1.05
       },
       "tools": "extended"
-    },
-    "code_muse_1m": {
-      "log": true,
-      "label": "Muse code64 1024K",
-      "system_prompt_files": [
-        "cowork_coding32.md"
-      ],
-      "description": "Agent for project analysis, edits and local verification with a 1024K context window.",
-      "model": "muse-glimmer-1.5:30b",
-      "options": {
-        "num_ctx": 1048576,
-        "num_predict": 32768,
-        "temperature": 0.3,
-        "repeat_penalty": 1.05
-      },
-      "tools": "extended"
-    },
-    "image_prompter_muse": {
-      "log": true,
-      "label": "Muse image_prompter 64K",
-      "system_prompt_files": [
-        "cowork_image_prompter.md"
-      ],
-      "description": "Create, edit, extract and generalize English Nano Banana / Qwen Image prompts in TXT files.",
-      "model": "muse-glimmer-1.5:30b",
-      "options": {
-        "num_ctx": 65536,
-        "num_predict": 8192,
-        "temperature": 0.3,
-        "repeat_penalty": 1.05
-      },
-      "tools": "image_prompter"
     },
     "hardware": {
       "log": true,
@@ -159,7 +127,7 @@
       "description": "Create, edit, extract and generalize English Nano Banana / Qwen Image prompts in TXT files.",
       "model": "inkling-2-mini:26b-a5b-nvfp4",
       "options": {
-        "num_ctx": 65536,
+        "num_ctx": 16384,
         "num_predict": 8192,
         "temperature": 0.3,
         "repeat_penalty": 1.05

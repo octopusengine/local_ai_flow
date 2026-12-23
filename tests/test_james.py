@@ -1792,6 +1792,40 @@ class JamesMenuTests(unittest.TestCase):
         self.assertEqual(menu_lines[0].count("|"), 3)
         self.assertEqual(len(menu_lines[0]), int(config["width"]))
 
+    def test_page_header_starts_with_one_blank_line(self):
+        for section in ("chat", "cowork", "mcp", "rag", "rlpc", "setup"):
+            output = StringIO()
+            with self.subTest(section=section), redirect_stdout(output):
+                james.render_page_header({"name": "James"}, section, chat_debug=False if section == "chat" else None)
+                self.assertTrue(output.getvalue().startswith("\nJames - v"))
+
+    def test_module_headers_use_hardware_model_and_project_debug(self) -> None:
+        config = {"hardware": "cpu32", "language": "cz", "hardware_profiles": {"cpu32": {"model": "qwen3.8:latest"}}}
+        for section in ("mcp", "rag", "rlpc"):
+            output = StringIO()
+            with (
+                self.subTest(section=section),
+                patch.object(james, "load_project_config", return_value={"debug": True, "subdir": "project_test"}),
+                patch.object(james.Terminal, "color", side_effect=lambda color, text: text),
+                redirect_stdout(output),
+            ):
+                james.render_page_header(config, section)
+                self.assertIn(" | hw: CPU 32 GB | debug: true\n| project: project_test | model: qwen3.8:latest | cz", output.getvalue())
+
+    def test_cowork_header_uses_session_and_project_debug(self) -> None:
+        output = StringIO()
+        with (
+            patch.object(james, "load_project_config", return_value={"debug": False}),
+            patch.object(james.Terminal, "color", side_effect=lambda color, text: text),
+            patch.object(james, "cowork_project_label", return_value="project_test"),
+            redirect_stdout(output),
+        ):
+            james.render_page_header(
+                {"hardware": "cpu32", "language": "cz"}, "cowork",
+                chat_model="qwen3.8:latest", project_directory=Path("project_test"),
+            )
+        self.assertIn(" | hw: CPU 32 GB | debug: false\n| project: project_test | model: qwen3.8:latest | cz", output.getvalue())
+
     def test_chat_header_shows_yellow_language_and_debug_state(self) -> None:
         terminal = Mock()
         terminal.color.side_effect = lambda color, text: f"<{color}>{text}</{color}>"
@@ -1805,7 +1839,7 @@ class JamesMenuTests(unittest.TestCase):
 
         self.assertEqual(
             output.getvalue().strip(),
-            f"Jam3$-01 - v{james.__version__} | debug: true\n| project: <yellow>project_test</yellow> | <yellow>cz</yellow>",
+            f"Jam3$-01 - v{james.__version__} | hw: <yellow>CPU 16 GB</yellow> | debug: true\n| project: <yellow>project_test</yellow> | model: <yellow>?</yellow> | <yellow>cz</yellow>",
         )
 
     def test_chat_header_shows_the_selected_rag_wiki_on_the_second_line(self) -> None:
@@ -1828,8 +1862,8 @@ class JamesMenuTests(unittest.TestCase):
 
         self.assertEqual(
             output.getvalue().strip(),
-            f"Jam3$-01 - v{james.__version__} | debug: false\n"
-            "| project: <yellow>project_test</yellow> | <yellow>cz</yellow> | RAG: wiki_btc",
+            f"Jam3$-01 - v{james.__version__} | hw: <yellow>CPU 16 GB</yellow> | debug: false\n"
+            "| project: <yellow>project_test</yellow> | model: <yellow>?</yellow> | <yellow>cz</yellow> | RAG: wiki_btc",
         )
 
     def test_section_header_uses_one_line_at_the_configured_width(self) -> None:
@@ -2866,7 +2900,7 @@ class JamesCoworkTests(unittest.TestCase):
     def test_cowork_agent_catalog_declares_light_code_hardware_and_nostr(self) -> None:
         profiles = james.load_cowork_agents_config()
 
-        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "code_muse", "code_muse_1m", "image_prompter_muse", "hardware", "artist", "image_prompter", "musician", "nostr"))
+        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "code_muse", "hardware", "artist", "image_prompter", "musician", "nostr"))
         self.assertEqual(profiles["light"].tool_schema_profile, "light")
         self.assertEqual(profiles["code"].tool_schema_profile, "extended")
         self.assertEqual(profiles["hardware"].tool_schema_profile, "hardware")
@@ -2874,9 +2908,9 @@ class JamesCoworkTests(unittest.TestCase):
         self.assertEqual(profiles["code"].agent_options["num_ctx"], 16384)
         self.assertEqual(profiles["code64"].agent_options["num_ctx"], 262144)
         mac = james.load_james_config()["hardware_profiles"]["mac36"]["cowork_models"]
-        for key, size in [("code_muse", 262144), ("code_muse_1m", 1048576), ("image_prompter_muse", 65536)]:
-            self.assertEqual(profiles[key].agent_options["num_ctx"], size)
-            self.assertEqual(mac[key], "muse-glimmer-1.5:30b")
+        self.assertEqual(profiles["code_muse"].agent_options["num_ctx"], 131072)
+        self.assertEqual(mac["code_muse"], "muse-glimmer-1.5:30b")
+        self.assertNotIn("image_prompter_muse", mac)
         self.assertEqual(profiles["code64"].agent_options["num_predict"], 32768)
         self.assertEqual(profiles["light"].agent_options["num_ctx"], 4096)
         self.assertEqual(profiles["hardware"].agent_options["num_ctx"], 8192)
@@ -3103,13 +3137,31 @@ class JamesCoworkTests(unittest.TestCase):
         self.assertEqual(record_run.call_args.kwargs["task"], "cowork_code")
         self.assertEqual(record_run.call_args.kwargs["instruction"], "Selected role instructions")
 
+    def test_coding_instructions_follow_profile_setting(self):
+        config = james.load_james_config()
+        profiles = james.load_cowork_agents_config()
+        for hw, mode in (("cpu16", "extended"), ("cpu32", "compact"), ("mac36", "compact"), ("mac36", "extended")):
+            config["hardware"] = hw
+            config["hardware_profiles"][hw]["coding_instructions"] = mode
+            for key, profile in profiles.items():
+                with self.subTest(hw=hw, mode=mode, agent=key):
+                    session = james.cowork_session_from_profile(james.PROJECT_ROOT, profile, config)
+                    base = james.load_agent_system_prompt(*profile.system_prompt_paths)
+                    actual = james.cowork_system_prompt(session)
+                    if mode == "extended" and key in ("code", "code32", "code64", "code_muse"):
+                        self.assertTrue(actual.startswith(base))
+                        self.assertEqual(actual.count("## Choosing tools"), 1)
+                        self.assertEqual(session.agent_options, profile.agent_options)
+                    else:
+                        self.assertEqual(actual, base)
+
     def test_all_profiles_reach_one_shot_and_interactive_sessions(self) -> None:
         config = james.load_james_config()
         for profile in james.load_cowork_agents_config().values():
             with self.subTest(agent=profile.agent_id):
                 session = james.cowork_session_from_profile(james.PROJECT_ROOT, profile)
-                expected = "\n\n".join(path.read_text(encoding="utf-8").strip() for path in profile.system_prompt_paths)
-                self.assertTrue(all(path.suffix == ".md" for path in profile.system_prompt_paths))
+                expected = "\n\n".join(path.read_text(encoding="utf-8").strip() for path in session.system_prompt_paths)
+                self.assertTrue(all(path.suffix == ".md" for path in session.system_prompt_paths))
                 for entry, inputs in ((james._run_cowork_one_shot, ["Check project"]),
                                       (james._run_cowork_coding_session, ["Check project", "exit"])):
                     with (patch.object(james, "run_cowork_prompt") as run_prompt,

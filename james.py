@@ -42,7 +42,7 @@ except ModuleNotFoundError as error:
     )
     raise SystemExit(1) from error
 
-__version__ = "0.3.8"
+__version__ = "0.3.9"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 JAMES_DIRECTORY = PROJECT_ROOT / "james"
@@ -377,6 +377,11 @@ def cowork_schema_profile(session: CoworkSession) -> str:
     return session.tool_schema_profile or ("light" if session.tool_schema_light else "extended")
 
 
+def image_prompter_context(config: dict[str, Any], model: str, fallback: int) -> int:
+    """Resolve the context for the selected hardware and exact Ollama model tag."""
+    return hardware_profile_settings(config).get("image_prompter_contexts", {}).get(model, fallback)
+
+
 def cowork_session_from_profile(project_directory: Path, profile: CoworkAgentProfile,
                                 config: dict[str, Any] | None = None) -> CoworkSession:
     """Create one independent Cowork session from its named agent profile."""
@@ -386,13 +391,21 @@ def cowork_session_from_profile(project_directory: Path, profile: CoworkAgentPro
     tool_output_limit = james_config["max_tool_output_characters"][james_config["hardware"]]
     is_hardware = profile.tool_schema_profile == "hardware"
     is_nostr = profile.tool_schema_profile == "nostr"
+    model = hardware_default_model(james_config, agent_id=profile.agent_id, fallback=profile.model)
+    prompt_paths = profile.system_prompt_paths
+    if (profile.agent_id in {"code", "code32", "code64", "code_muse"}
+            and hardware_profile_settings(james_config).get("coding_instructions") == "extended"):
+        prompt_paths += (COWORK_AGENTS_CONFIG_PATH.parent / "cowork_coding_extended.md",)
+    options = dict(profile.agent_options)
+    if profile.agent_id == "image_prompter":
+        options["num_ctx"] = image_prompter_context(james_config, model, options["num_ctx"])
     return CoworkSession(
         project_directory=project_directory,
         agent_id=profile.agent_id,
         agent_label=profile.label,
-        system_prompt_paths=profile.system_prompt_paths,
-        model=hardware_default_model(james_config, agent_id=profile.agent_id, fallback=profile.model),
-        agent_options=dict(profile.agent_options),
+        system_prompt_paths=prompt_paths,
+        model=model,
+        agent_options=options,
         max_tool_output_characters=tool_output_limit,
         log_enabled=profile.log_enabled,
         think=profile.think,
@@ -1145,6 +1158,14 @@ def load_james_config() -> dict[str, Any]:
             task = profile["chat_task"]
             if Path(task).name != task or not task.endswith(".json") or not (ASSISTANT_TASKS_PATH / task).is_file():
                 raise ValueError(f"hardware_profiles.{name}.chat_task must name an existing task JSON.")
+            if profile.get("coding_instructions", "compact") not in ("compact", "extended"):
+                raise ValueError(f"hardware_profiles.{name}.coding_instructions must be compact or extended.")
+            contexts = profile.get("image_prompter_contexts", {})
+            if not isinstance(contexts, dict) or any(
+                not model.strip() or type(size) is not int or size <= 0
+                for model, size in contexts.items()
+            ):
+                raise ValueError(f"hardware_profiles.{name}.image_prompter_contexts requires positive token counts.")
             overrides = profile.get("cowork_models", {})
             if not isinstance(overrides, dict) or any(
                 not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", key)
@@ -1464,11 +1485,25 @@ def render_page_header(
 ) -> None:
     """Render James' compact common header at the top of every James page."""
 
+    print()
     terminal = Terminal()
-    if chat_debug is not None:
+    section = location[0].split(" ", 1)[0].lower() if location else ""
+    if chat_debug is not None or section in {"cowork", "mcp", "rag", "rlpc"}:
+        if chat_model is None and section != "chat":
+            chat_model = hardware_default_model(config, fallback="?")
+        if chat_debug is None:
+            try:
+                chat_debug = load_project_config(config).get("debug")
+                if chat_debug is None:
+                    chat_debug = json.loads(OLLAMA_CONFIG_PATH.read_text(encoding="utf-8-sig"))["debug"]
+            except (KeyError, ValueError, OSError):
+                chat_debug = None
+        debug_label = str(chat_debug).lower() if isinstance(chat_debug, bool) else "?"
+        hardware = dict(HARDWARE_PROFILES).get(config.get("hardware", "cpu16"), "?")
+        project = cowork_project_label(project_directory) if project_directory is not None else active_project_name(config)
         language = terminal.color("yellow", str(config.get("language", "?")))
-        print(f"{config.get('name', 'James')} - v{__version__} | debug: {str(chat_debug).lower()}")
-        details = f"| project: {terminal.color('yellow', active_project_name(config))} | model: {terminal.color('yellow', chat_model or '?')} | {language}"
+        print(f"{config.get('name', 'James')} - v{__version__} | hw: {terminal.color('yellow', hardware)} | debug: {debug_label}")
+        details = f"| project: {terminal.color('yellow', project)} | model: {terminal.color('yellow', chat_model or '?')} | {language}"
         if chat_rag is not None:
             details += f" | RAG: {chat_rag.path.stem}"
         print(details)
@@ -1948,14 +1983,15 @@ def cowork_project_label(project_directory: Path) -> str:
 
 
 def render_cowork_menu(
-    config: dict[str, Any], selected_index: int, profiles: tuple[CoworkAgentProfile, ...]
+    config: dict[str, Any], selected_index: int, profiles: tuple[CoworkAgentProfile, ...],
+    session: CoworkSession,
 ) -> None:
     """Draw named Agent-session choices before the shared Cowork areas."""
     terminal = Terminal()
     width = int(config["width"])
     labels = tuple(profile.label for profile in profiles) + ("Manage plans", "Activity")
     clear_screen()
-    render_page_header(config, "cowork")
+    render_page_header(config, "cowork", chat_model=session.model, project_directory=session.project_directory)
     render_section_header(width, "COWORK", config)
     print()
     for index, label in enumerate(labels):
@@ -1975,12 +2011,14 @@ def render_cowork_code_menu(config: dict[str, Any], session: CoworkSession, sele
     width = int(config["width"])
     labels = ("start agent session", "one-shot task", "select model", "set project", "tool policy", "recent runs", "setup-info")
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, chat_model=session.model, project_directory=session.project_directory)
     render_section_header(width, f"COWORK · AGENT · {session.agent_label.upper()}", config)
     print(f"{terminal.color('bright_black', 'agent:')} {terminal.color('cyan', session.agent_id)} — {session.agent_label}")
     print(f"{terminal.color('bright_black', 'project:')} {terminal.color('cyan', cowork_project_label(session.project_directory))}")
     model_note = " [ tools ]" if session.model_tools_supported is True else ""
     print(f"{terminal.color('bright_black', 'model:')} {terminal.color('cyan', session.model)}{model_note}")
+    if session.agent_id == "image_prompter" and session.agent_options:
+        print(f"Context: {session.agent_options['num_ctx']} tokens")
     confirmation = "on" if session.run_confirm else "off (test mode)"
     schema_profile = cowork_schema_profile(session)
     print(f"{terminal.color('bright_black', 'policy:')} {terminal.color('cyan', session.policy.value)} | run confirmation: {confirmation} | schema: {schema_profile}")
@@ -2046,7 +2084,7 @@ def pick_cowork_setting(config: dict[str, Any], session: CoworkSession, title: s
     terminal = Terminal()
     while choices:
         clear_screen()
-        render_page_header(config, "cowork", session.agent_id, title, project_directory=session.project_directory)
+        render_page_header(config, "cowork", session.agent_id, title, chat_model=session.model, project_directory=session.project_directory)
         render_section_header(width, f"COWORK · AGENT · {title.upper()}", config)
         print(f"Current: {terminal.color('cyan', current)}\n")
         start = browser_window_start(selected, len(choices), limit)
@@ -2074,7 +2112,7 @@ def pick_cowork_setting(config: dict[str, Any], session: CoworkSession, title: s
 def select_cowork_model(config: dict[str, Any], session: CoworkSession) -> None:
     """Show local models and store one model choice for this Cowork session only."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "model", project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "model", chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · MODEL", config)
     print(f"Current: {Terminal().color('cyan', session.model)}\n")
@@ -2099,6 +2137,10 @@ def select_cowork_model(config: dict[str, Any], session: CoworkSession) -> None:
     selected = pick_cowork_setting(config, session, "select model", models, session.model, notes=notes)
     if selected is not None:
         session.model = models[selected]
+        if session.agent_id == "image_prompter":
+            fallback = load_cowork_agents_config()["image_prompter"].agent_options["num_ctx"]
+            session.agent_options = {**(session.agent_options or {}),
+                                     "num_ctx": image_prompter_context(config, session.model, fallback)}
         session.model_tools_supported = support.get(session.model)
 
 
@@ -2133,7 +2175,7 @@ def select_cowork_project(config: dict[str, Any], session: CoworkSession) -> Non
             pause()
 
 
-def render_cowork_policy_picker(config: dict[str, Any], selected_index: int, project_directory: Path | None = None) -> None:
+def render_cowork_policy_picker(config: dict[str, Any], selected_index: int, session: CoworkSession) -> None:
     """Explain and select a tool policy before starting a coding run."""
     terminal = Terminal()
     width = int(config["width"])
@@ -2143,7 +2185,7 @@ def render_cowork_policy_picker(config: dict[str, Any], selected_index: int, pro
         (ToolPolicy.CODE, "write in project; commands follow run_confirm"),
     )
     clear_screen()
-    render_page_header(config, "cowork", "agent", "policy", project_directory=project_directory)
+    render_page_header(config, "cowork", "agent", "policy", chat_model=session.model, project_directory=session.project_directory)
     render_section_header(width, "COWORK · AGENT · TOOL POLICY", config)
     print()
     for index, (policy, description) in enumerate(choices):
@@ -2160,7 +2202,7 @@ def select_cowork_policy(config: dict[str, Any], session: CoworkSession) -> None
     policies = tuple(ToolPolicy)
     selected_index = policies.index(session.policy)
     while True:
-        render_cowork_policy_picker(config, selected_index, session.project_directory)
+        render_cowork_policy_picker(config, selected_index, session)
         key = read_key()
         if key in {"b", " "}:
             return
@@ -2332,7 +2374,7 @@ def run_cowork_one_shot(config: dict[str, Any], session: CoworkSession) -> None:
 def _run_cowork_one_shot(config: dict[str, Any], session: CoworkSession) -> None:
     """Ask for one objective, execute it, then return to the Agent menu."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "one-shot", project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "one-shot", chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · ONE-SHOT", config)
     prompt = input("Task (empty = cancel): ").strip()
@@ -2355,7 +2397,7 @@ def run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) ->
 def _run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) -> None:
     """Keep an independent agent conversation open until the user enters exit or quit."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "session", project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "session", chat_model=session.model, project_directory=session.project_directory)
     Terminal().c(f"Agent session ({session.agent_label}): {cowork_project_label(session.project_directory)} | {session.model} | {session.policy.value}")
     Terminal().y("Type 'exit' or 'quit' to return to Cowork Agent.")
     messages: list[dict[str, object]] = [{"role": "system", "content": cowork_system_prompt(session)}]
@@ -2382,7 +2424,7 @@ def _run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) -
 def show_cowork_recent_runs(config: dict[str, Any], session: CoworkSession) -> None:
     """Display the newest Cowork Agent records for the session-local project."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "recent runs", project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "recent runs", chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · RECENT RUNS", config)
     try:
@@ -2412,7 +2454,7 @@ def show_cowork_recent_runs(config: dict[str, Any], session: CoworkSession) -> N
 def show_cowork_setup_info(config: dict[str, Any], session: CoworkSession) -> None:
     """Show parsed Agent JSON settings without changing session-local choices."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "setup-info", project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "setup-info", chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · SETUP-INFO", config)
     try:
@@ -2440,6 +2482,7 @@ def show_cowork_setup_info(config: dict[str, Any], session: CoworkSession) -> No
             "database_path": str(main_database_file(config)),
             "database_task": f"cowork_{session.agent_id}",
             "model": session.model,
+            "system_prompt_files": [path.name for path in session.system_prompt_paths or ()],
             "tool_schema_profile": cowork_schema_profile(session),
             "default_tool_schema_profile": schema_profile,
             "run_confirm": session.run_confirm,
@@ -2645,7 +2688,7 @@ def cowork_plan_status_label(terminal: Terminal, status: object) -> str:
 def create_cowork_plan(config: dict[str, Any], session: CoworkSession) -> None:
     """Collect a minimal user-controlled plan without starting a coding agent."""
     clear_screen()
-    render_page_header(config, "cowork", "plans", "new", project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", "new", chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, "COWORK · PLANS · NEW", config)
     print("A plan is preparation only; it does not run Code or modify project files.")
@@ -2692,7 +2735,7 @@ def create_cowork_plan(config: dict[str, Any], session: CoworkSession) -> None:
 def show_cowork_plans(config: dict[str, Any], session: CoworkSession) -> None:
     """Render all project-local plans and their explicit user-managed states."""
     clear_screen()
-    render_page_header(config, "cowork", "plans", project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, "COWORK · PLANS", config)
     try:
@@ -2793,7 +2836,7 @@ def choose_cowork_plan_step(
 ) -> tuple[dict[str, object], int] | None:
     """Let the user explicitly choose one persisted plan step for an Agent run."""
     clear_screen()
-    render_page_header(config, "cowork", "plans", action, project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", action, chat_model=session.model, project_directory=session.project_directory)
     width = int(config["width"])
     render_section_header(width, f"COWORK · PLANS · {action.upper()}", config)
     try:
@@ -2968,7 +3011,7 @@ def render_cowork_plans_menu(config: dict[str, Any], session: CoworkSession, sel
     width = int(config["width"])
     labels = ("new plan", "show plans", "send step to Code", "update step status")
     clear_screen()
-    render_page_header(config, "cowork", "plans", project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", chat_model=session.model, project_directory=session.project_directory)
     render_section_header(width, "COWORK · PLANS", config)
     print(f"{terminal.color('bright_black', 'project:')} {terminal.color('cyan', cowork_project_label(session.project_directory))}")
     print("Plans are user-controlled. Sending a selected step starts one bounded Code run.")
@@ -3019,7 +3062,8 @@ def cowork_menu(config: dict[str, Any]) -> None:
     plan_session = sessions.get("code") or sessions[profile_list[0].agent_id]
     selected_index = 0
     while True:
-        render_cowork_menu(config, selected_index, profile_list)
+        selected = sessions[profile_list[selected_index].agent_id] if selected_index < len(profile_list) else plan_session
+        render_cowork_menu(config, selected_index, profile_list, selected)
         key = read_key()
         if key in {"b", " "}:
             return

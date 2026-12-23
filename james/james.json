@@ -15,14 +15,20 @@
   "project_config": "project.json",
   "hardware_profiles": {
     "cpu16": {
+      "coding_instructions": "compact",
+      "image_prompter_contexts": {"qwen3.5:latest": 16384},
       "model": "qwen3.5:latest",
       "chat_task": "task_base.json"
     },
     "cpu32": {
+      "coding_instructions": "compact",
+      "image_prompter_contexts": {"qwen3.8:latest": 32768},
       "model": "qwen3.8:latest",
       "chat_task": "task_base32.json"
     },
     "mac36": {
+      "coding_instructions": "extended",
+      "image_prompter_contexts": {"inkling-2-mini:26b-a5b-nvfp4": 65536, "muse-glimmer-1.5:30b": 65536, "qwen3.8:latest": 32768},
       "model": "qwen3.8:latest",
       "chat_task": "task_base32.json",
       "cowork_models": {
@@ -31,8 +37,6 @@
         "code32": "qwen3.8:27b-mlx",
         "code64": "inkling-2-mini:26b-a5b-nvfp4",
         "code_muse": "muse-glimmer-1.5:30b",
-        "code_muse_1m": "muse-glimmer-1.5:30b",
-        "image_prompter_muse": "muse-glimmer-1.5:30b",
         "hardware": "qwen3.5:latest",
         "artist": "qwen3.5:latest",
         "image_prompter": "inkling-2-mini:26b-a5b-nvfp4",

@@ -78,6 +78,9 @@ class CoworkProjectScopeTests(unittest.TestCase):
             project_json.write_text('{"subdir":"proj_default", "debug":false}')
             original = project_json.read_bytes()
             db = root / "history.db"
+            # Release cyclic SQLite connections before Windows removes the temporary project.
+            import gc
+            stack.callback(gc.collect)
             stack.enter_context(patch.object(james, "PROJECT_ROOT", root))
             stack.enter_context(patch.object(james, "DEFAULT_TASKS_SCHEMA_PATH", schema))
             stack.enter_context(patch.object(james, "main_database_file", return_value=db))
@@ -86,7 +89,7 @@ class CoworkProjectScopeTests(unittest.TestCase):
             for name in ("clear_screen", "pause"):
                 stack.enter_context(patch.object(james, name))
             stack.enter_context(redirect_stdout(StringIO()))
-            session = james.cowork_session_from_profile(james.active_project_directory(config), profile)
+            session = james.cowork_session_from_profile(james.active_project_directory(config), profile, config)
             self.assertEqual(session.project_directory, default)
             with (patch.object(james, "pick_cowork_setting", return_value=0),
                   patch("builtins.input", return_value="nested/proj_selected")):
@@ -117,7 +120,7 @@ class CoworkProjectScopeTests(unittest.TestCase):
             output = StringIO()
             with redirect_stdout(output):
                 james.render_cowork_code_menu(config, session, 0)
-            self.assertIn("nested/proj_selected", output.getvalue().splitlines()[0])
+            self.assertIn("nested/proj_selected", output.getvalue().lstrip().splitlines()[1])
 
 
 if __name__ == "__main__":

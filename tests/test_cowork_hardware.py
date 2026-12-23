@@ -7,6 +7,23 @@ from io import StringIO
 import james
 
 class RegressionTests(unittest.TestCase):
+    def test_image_prompter_context(self):
+        config = james.load_james_config()
+        profile = james.load_cowork_agents_config()["image_prompter"]
+        for hw, size in [("cpu16", 16384), ("cpu32", 32768), ("mac36", 65536)]:
+            config["hardware"] = hw
+            session = james.cowork_session_from_profile(james.PROJECT_ROOT, profile, config)
+            self.assertEqual(session.agent_options["num_ctx"], size)
+        models = ["custom", "muse-glimmer-1.5:30b"]
+        with (patch.object(james, "installed_ollama_models", return_value=models),
+              patch.object(james, "ollama_model_tools_support", return_value={}),
+              patch.object(james, "pick_cowork_setting", side_effect=[0, 1]),
+              patch.object(james, "clear_screen"), redirect_stdout(StringIO())):
+            for size in (16384, 65536):
+                james.select_cowork_model(config, session)
+                self.assertEqual(session.agent_options["num_ctx"], size)
+        self.assertEqual(profile.agent_options["num_ctx"], 16384)
+
     def test_hardware_models(self):
         profiles = james.load_cowork_agents_config()
         for hardware in ('cpu16', 'cpu32', 'mac36'):

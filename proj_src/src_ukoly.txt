@@ -1,0 +1,9 @@
+Offline nástěnka úkolů
+
+Ve složce ukoly/ vytvoř českou webovou aplikaci z index.html, style.css a app.js. Použij čisté HTML, CSS a JavaScript bez sestavení, externích knihoven a síťových požadavků.
+
+Chci rychle přidat úkol klávesou Enter, označit ho jako hotový, vrátit ho mezi aktivní a smazat. Nabídni filtry Vše, Aktivní a Hotové. Počítadlo vždy ukazuje počet všech nedokončených úkolů bez ohledu na filtr. Stav ulož do localStorage. Prázdný název odmítni, mezery na okrajích odstraň. Úkoly se stejným názvem musí jít ovládat nezávisle. Text jako <b>čaj</b> zobraz doslova.
+
+Navrhni přehledné rozhraní pro telefon i počítač s viditelným fokusem klávesnice. Dlouhý název nesmí rozšířit stránku mimo displej. Rozliš prázdnou nástěnku a filtr bez výsledků.
+
+Ověř tento scénář: přidej dva úkoly se stejným názvem, dokonči druhý, přepni na Hotové a obnov stránku. Po návratu do Vše musí zůstat oba úkoly a právě jeden aktivní. Smaž hotový a ověř počet. Použij dostupné nástroje pro kontrolu vzhledu i chování. Pokud některou interakci nemůžeš provést, napiš přesný postup ruční kontroly a odděl ho od provedených testů.

@@ -1,0 +1,17 @@
+Statistika odezvy serveru
+
+Vytvoř ve složce statistiky/ nástroj report.py pro Python 3 pouze se standardní knihovnou. Správce potřebuje z CSV poznat, která služba je nejpomalejší. Program se spouští příkazem python report.py vstup.csv a vypíše JSON na standardní výstup. Přidej vstup.csv s těmito daty:
+
+sluzba;ms
+web;120
+api;500
+web;80
+api;0
+web;200
+api;chyba
+;-2
+web;-1
+
+Ořízni mezery. Platný řádek má právě dvě pole, neprázdný název a nezáporný celý počet milisekund. Vadné řádky přeskoč a spočítej. Pro každou službu vrať počet platných měření, medián a maximum. Seřaď služby podle klesajícího mediánu, při shodě podle názvu. Výsledek musí být pole služeb a počet chyb v jednom objektu JSON.
+
+Na ukázce očekávám první api (2 měření, medián 250, maximum 500), druhý web (3 měření, medián 120, maximum 200) a 3 vadné řádky. Ověř také vstup pouze s hlavičkou a chybějící soubor. Při chybě souboru očekávám nenulový návratový kód a srozumitelnou zprávu na stderr. Přidej automatické testy, spusť je a uveď skutečné výsledky.

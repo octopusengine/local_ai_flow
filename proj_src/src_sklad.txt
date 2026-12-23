@@ -1,0 +1,18 @@
+Skladový deník ve třech krocích
+
+Ve složce sklad/ vytvoř tři samostatně spustitelné skripty v Pythonu 3 bez externích balíčků. Každý čte skutečný soubor z předchozího kroku. Všechny cesty se vztahují ke složce sklad/. Vytvoř pohyby.csv s obsahem:
+
+id,polozka,zmena
+1,caj,10
+2,kava,5
+3,caj,-4
+3,caj,-4
+4,kava,-8
+5,kava,2
+6,caj,abc
+
+1. importuj.py načte CSV. Ulož platné pohyby v původním pořadí do pohyby.json. Při opakovaném ID ponech první výskyt. Duplicitní ID a nečíselné změny zapiš s číslem řádku a důvodem do chyby.csv.
+2. spocitej.py načte pohyby.json. Každá položka začíná na nule. Pohyb vedoucí do záporného stavu zamítni a pokračuj. Do stav.json ulož konečné počty i ID zamítnutých pohybů.
+3. prehled.py načte stav.json a chyby.csv a vytvoří čitelný prehled.md s tabulkou zásob a přehledem obou druhů chyb.
+
+Spusť kroky v pořadí a ověř mezivýsledky. Očekávám 5 importovaných pohybů, 2 chyby importu, zamítnuté ID 4, caj 6 a kava 7. Ověř opakované spuštění bez hromadění dat i chybějící mezisoubor. Výsledné soubory ponech v projektu a přidej návod ke spuštění.

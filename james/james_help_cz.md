@@ -81,8 +81,8 @@ historické chyby ani jazykové nedostatky překladu. Viz
 
 ## Cowork
 
-V profilu `mac36` nabízí Muse agenty `code_muse` (256K),
-`code_muse_1m` (1 048 576 tokenů) a `image_prompter_muse` (64K).
+V profilu `mac36` nabízí Muse agenta `code_muse` (Coding session 128, 128K).
+Agent image prompter s výchozími modely používá 16K na CPU 16 GB, 32K na CPU 32 GB a 64K na Macu 36 GB. Při změně modelu se kontext znovu nastaví podle `image_prompter_contexts` (jinak 16K).
 Inkling zůstává u `code64` (256K) a `image_prompter` (64K).
 Mapování určuje `cowork_models`. Bez přiřazení se použije model
 hardwarového profilu, například na CPU.
