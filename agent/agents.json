@@ -20,6 +20,7 @@
     "code": {
       "log": true,
       "label": "Coding session",
+      "max_steps": 16,
       "system_prompt_files": [
         "cowork_coding.md"
       ],
@@ -37,6 +38,7 @@
     "code32": {
       "log": true,
       "label": "Coding session 32",
+      "max_steps": 32,
       "system_prompt_files": [
         "cowork_coding32.md"
       ],
@@ -54,6 +56,7 @@
     "code64": {
       "log": true,
       "label": "Coding session 64",
+      "max_steps": 64,
       "system_prompt_files": [
         "cowork_coding32.md"
       ],
@@ -71,6 +74,7 @@
     "code_muse": {
       "log": true,
       "label": "Coding session 128",
+      "max_steps": 128,
       "system_prompt_files": [
         "cowork_coding32.md"
       ],

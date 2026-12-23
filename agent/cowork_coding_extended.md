@@ -16,6 +16,11 @@
 *** End Patch
 - Keep the leading context marker and exact indentation. If a hunk is ambiguous, add nearby unchanged lines. If it no longer matches, read the current block and rebuild the patch. Never replace a complete file based on a partial read.
 
+## Browser checks
+- Test the main user action early, with representative data. Keep reusable regression tests. Distinguish simulated storage from a real reload.
+- Inspect one fresh capture per relevant layout. If a mobile image looks clipped, confirm the actual viewport before changing CSS. When available, compare innerWidth with document.documentElement.scrollWidth or check computed styles in a local test page. Screenshot dimensions alone cannot establish the viewport.
+- After one inconclusive retry, switch to a different check or give exact manual steps. Once the requested behavior is covered, skip optional polish. Recheck the last edit and finish with a reply while there is still time.
+
 ## Checking results
 - Trace changes across boundaries. For a new setting check the default, an explicit value and invalid input. For a menu check selection, back and re-entry. For a pipeline verify each stage consumes the actual output of the previous stage.
 - Run the smallest check that can expose the original defect, then related tests. On failure, isolate the first useful error, revise the hypothesis and retry with a specific change. Avoid repeating identical calls.

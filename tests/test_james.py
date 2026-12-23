@@ -1805,12 +1805,14 @@ class JamesMenuTests(unittest.TestCase):
             output = StringIO()
             with (
                 self.subTest(section=section),
+                patch.object(james, "chat_task_default", return_value="task_base32.json"),
+                patch.object(james, "chat_task_context_window", return_value=4096),
                 patch.object(james, "load_project_config", return_value={"debug": True, "subdir": "project_test"}),
                 patch.object(james.Terminal, "color", side_effect=lambda color, text: text),
                 redirect_stdout(output),
             ):
                 james.render_page_header(config, section)
-                self.assertIn(" | hw: CPU 32 GB | debug: true\n| project: project_test | model: qwen3.8:latest | cz", output.getvalue())
+                self.assertIn(" | hw: CPU 32 GB | debug: true | cz\n| project: project_test | model: qwen3.8:latest | ctx: 4 k", output.getvalue())
 
     def test_cowork_header_uses_session_and_project_debug(self) -> None:
         output = StringIO()
@@ -1822,9 +1824,10 @@ class JamesMenuTests(unittest.TestCase):
         ):
             james.render_page_header(
                 {"hardware": "cpu32", "language": "cz"}, "cowork",
-                chat_model="qwen3.8:latest", project_directory=Path("project_test"),
+                cowork_session=james.CoworkSession(Path("project_test"), model="qwen3.8:latest",
+                                                   agent_options={"num_ctx": 32768}, max_steps=32),
             )
-        self.assertIn(" | hw: CPU 32 GB | debug: false\n| project: project_test | model: qwen3.8:latest | cz", output.getvalue())
+        self.assertIn(" | hw: CPU 32 GB | debug: false | cz\n| project: project_test | model: qwen3.8:latest | ctx: 32 k | st: 32", output.getvalue())
 
     def test_chat_header_shows_yellow_language_and_debug_state(self) -> None:
         terminal = Mock()
@@ -1835,11 +1838,11 @@ class JamesMenuTests(unittest.TestCase):
             patch.object(james, "active_project_name", return_value="project_test"),
             redirect_stdout(output),
         ):
-            james.render_page_header({"name": "Jam3$-01", "language": "cz"}, "chat", chat_debug=True)
+            james.render_page_header({"name": "Jam3$-01", "language": "cz"}, "chat", chat_debug=True, num_ctx=32768)
 
         self.assertEqual(
             output.getvalue().strip(),
-            f"Jam3$-01 - v{james.__version__} | hw: <yellow>CPU 16 GB</yellow> | debug: true\n| project: <yellow>project_test</yellow> | model: <yellow>?</yellow> | <yellow>cz</yellow>",
+            f"Jam3$-01 - v{james.__version__} | hw: <yellow>CPU 16 GB</yellow> | debug: true | <yellow>cz</yellow>\n| project: <yellow>project_test</yellow> | model: <yellow>?</yellow> | ctx: <yellow>32 k</yellow>",
         )
 
     def test_chat_header_shows_the_selected_rag_wiki_on_the_second_line(self) -> None:
@@ -1857,13 +1860,13 @@ class JamesMenuTests(unittest.TestCase):
                 {"name": "Jam3$-01", "language": "cz"},
                 "chat",
                 chat_debug=False,
-                chat_rag=profile,
+                chat_rag=profile, num_ctx=32768,
             )
 
         self.assertEqual(
             output.getvalue().strip(),
-            f"Jam3$-01 - v{james.__version__} | hw: <yellow>CPU 16 GB</yellow> | debug: false\n"
-            "| project: <yellow>project_test</yellow> | model: <yellow>?</yellow> | <yellow>cz</yellow> | RAG: wiki_btc",
+            f"Jam3$-01 - v{james.__version__} | hw: <yellow>CPU 16 GB</yellow> | debug: false | <yellow>cz</yellow>\n"
+            "| project: <yellow>project_test</yellow> | model: <yellow>?</yellow> | ctx: <yellow>32 k</yellow> | RAG: wiki_btc",
         )
 
     def test_section_header_uses_one_line_at_the_configured_width(self) -> None:
@@ -3102,7 +3105,7 @@ class JamesCoworkTests(unittest.TestCase):
         config = james.load_james_config()
         with TemporaryDirectory() as temporary_directory:
             project_directory = Path(temporary_directory)
-            session = james.CoworkSession(project_directory=project_directory, model="test-model", think="low", review_enabled=True)
+            session = james.CoworkSession(project_directory=project_directory, model="test-model", think="low", review_enabled=True, max_steps=64)
             created_engines: list[object] = []
 
             class FakeEngine:
@@ -3130,12 +3133,22 @@ class JamesCoworkTests(unittest.TestCase):
 
         self.assertEqual(run.final_answer, "Completed.")
         self.assertEqual(messages[-1], {"role": "user", "content": "Create app.py"})
+        self.assertEqual(created_engines[0]["max_steps"], 64)
         self.assertEqual(created_engines[0]["model"], "test-model")
         self.assertTrue(created_engines[0]["verbose"])
         self.assertEqual(created_engines[0]["think"], "low")
         self.assertEqual(review_run.call_args.kwargs["think"], "low")
         self.assertEqual(record_run.call_args.kwargs["task"], "cowork_code")
         self.assertEqual(record_run.call_args.kwargs["instruction"], "Selected role instructions")
+
+    def test_cowork_step_limits(self):
+        config = james.load_james_config()
+        profiles = james.load_cowork_agents_config()
+        with patch.object(james, "load_max_steps", return_value=45):
+            for key, expected in (("code", 16), ("code32", 32), ("code64", 64),
+                                  ("code_muse", 128), ("image_prompter", 45)):
+                session = james.cowork_session_from_profile(james.PROJECT_ROOT, profiles[key], config)
+                self.assertEqual(session.step_limit(), expected)
 
     def test_coding_instructions_follow_profile_setting(self):
         config = james.load_james_config()

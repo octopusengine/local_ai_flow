@@ -245,6 +245,10 @@ class CoworkSession:
     model_tools_supported: bool | None = None
     system_prompt_paths: tuple[Path, ...] | None = None
     max_tool_output_characters: int = 12_000
+    max_steps: int | None = None
+
+    def step_limit(self) -> int:
+        return self.max_steps if self.max_steps is not None else load_max_steps(AGENT_CONFIG_PATH)
 
 
 @dataclass(frozen=True)
@@ -260,6 +264,7 @@ class CoworkAgentProfile:
     tool_schema_profile: str
     system_prompt_paths: tuple[Path, ...]
     log_enabled: bool = True
+    max_steps: int | None = None
 
 
 def load_cowork_agents_config() -> dict[str, CoworkAgentProfile]:
@@ -316,7 +321,11 @@ def load_cowork_agents_config() -> dict[str, CoworkAgentProfile]:
             load_tool_schema(AGENT_TOOL_SCHEMA_PATH, values["tools"])
         except ValueError as error:
             raise ValueError(f"Agent '{agent_id}' has invalid tools profile: {error}") from error
+        max_steps = raw_profile.get("max_steps")
+        if "max_steps" in raw_profile and (type(max_steps) is not int or max_steps < 1):
+            raise ValueError(f"Agent '{agent_id}' requires a positive integer max_steps.")
         profiles[agent_id] = CoworkAgentProfile(
+            max_steps=max_steps,
             agent_id=agent_id,
             label=values["label"],
             description=values["description"],
@@ -407,6 +416,7 @@ def cowork_session_from_profile(project_directory: Path, profile: CoworkAgentPro
         model=model,
         agent_options=options,
         max_tool_output_characters=tool_output_limit,
+        max_steps=profile.max_steps,
         log_enabled=profile.log_enabled,
         think=profile.think,
         run_confirm=bool(settings["run_confirm"]),
@@ -1475,10 +1485,23 @@ def active_project_name(config: dict[str, Any]) -> str:
         return "not set"
 
 
+def header_context_label(config: dict[str, Any], task: str | None, tokens: int | None) -> str:
+    """Format the configured context window without rounding custom values."""
+    if tokens is None:
+        try:
+            tokens = chat_task_context_window(task or chat_task_default(config))
+        except (ValueError, KeyError, OSError):
+            return "?"
+    return f"{tokens // 1024} k" if tokens % 1024 == 0 else str(tokens)
+
+
 def render_page_header(
     config: dict[str, Any],
     *location: str,
     chat_debug: bool | None = None,
+    chat_task: str | None = None,
+    num_ctx: int | None = None,
+    cowork_session: CoworkSession | None = None,
     chat_model: str | None = None,
     chat_rag: DatabaseProfile | None = None,
     project_directory: Path | None = None,
@@ -1489,6 +1512,10 @@ def render_page_header(
     terminal = Terminal()
     section = location[0].split(" ", 1)[0].lower() if location else ""
     if chat_debug is not None or section in {"cowork", "mcp", "rag", "rlpc"}:
+        if cowork_session is not None:
+            project_directory = cowork_session.project_directory
+            chat_model = cowork_session.model
+            num_ctx = (cowork_session.agent_options or {}).get("num_ctx")
         if chat_model is None and section != "chat":
             chat_model = hardware_default_model(config, fallback="?")
         if chat_debug is None:
@@ -1502,10 +1529,13 @@ def render_page_header(
         hardware = dict(HARDWARE_PROFILES).get(config.get("hardware", "cpu16"), "?")
         project = cowork_project_label(project_directory) if project_directory is not None else active_project_name(config)
         language = terminal.color("yellow", str(config.get("language", "?")))
-        print(f"{config.get('name', 'James')} - v{__version__} | hw: {terminal.color('yellow', hardware)} | debug: {debug_label}")
-        details = f"| project: {terminal.color('yellow', project)} | model: {terminal.color('yellow', chat_model or '?')} | {language}"
+        context = terminal.color("yellow", header_context_label(config, chat_task, num_ctx))
+        print(f"{config.get('name', 'James')} - v{__version__} | hw: {terminal.color('yellow', hardware)} | debug: {debug_label} | {language}")
+        details = f"| project: {terminal.color('yellow', project)} | model: {terminal.color('yellow', chat_model or '?')} | ctx: {context}"
         if chat_rag is not None:
             details += f" | RAG: {chat_rag.path.stem}"
+        if cowork_session is not None:
+            details += f" | st: {terminal.color('yellow', str(cowork_session.step_limit()))}"
         print(details)
         return
     location_text = " | ".join(item for item in location if item)
@@ -1991,7 +2021,7 @@ def render_cowork_menu(
     width = int(config["width"])
     labels = tuple(profile.label for profile in profiles) + ("Manage plans", "Activity")
     clear_screen()
-    render_page_header(config, "cowork", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", cowork_session=session)
     render_section_header(width, "COWORK", config)
     print()
     for index, label in enumerate(labels):
@@ -2011,14 +2041,12 @@ def render_cowork_code_menu(config: dict[str, Any], session: CoworkSession, sele
     width = int(config["width"])
     labels = ("start agent session", "one-shot task", "select model", "set project", "tool policy", "recent runs", "setup-info")
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, cowork_session=session)
     render_section_header(width, f"COWORK · AGENT · {session.agent_label.upper()}", config)
     print(f"{terminal.color('bright_black', 'agent:')} {terminal.color('cyan', session.agent_id)} — {session.agent_label}")
     print(f"{terminal.color('bright_black', 'project:')} {terminal.color('cyan', cowork_project_label(session.project_directory))}")
     model_note = " [ tools ]" if session.model_tools_supported is True else ""
     print(f"{terminal.color('bright_black', 'model:')} {terminal.color('cyan', session.model)}{model_note}")
-    if session.agent_id == "image_prompter" and session.agent_options:
-        print(f"Context: {session.agent_options['num_ctx']} tokens")
     confirmation = "on" if session.run_confirm else "off (test mode)"
     schema_profile = cowork_schema_profile(session)
     print(f"{terminal.color('bright_black', 'policy:')} {terminal.color('cyan', session.policy.value)} | run confirmation: {confirmation} | schema: {schema_profile}")
@@ -2084,7 +2112,7 @@ def pick_cowork_setting(config: dict[str, Any], session: CoworkSession, title: s
     terminal = Terminal()
     while choices:
         clear_screen()
-        render_page_header(config, "cowork", session.agent_id, title, chat_model=session.model, project_directory=session.project_directory)
+        render_page_header(config, "cowork", session.agent_id, title, cowork_session=session)
         render_section_header(width, f"COWORK · AGENT · {title.upper()}", config)
         print(f"Current: {terminal.color('cyan', current)}\n")
         start = browser_window_start(selected, len(choices), limit)
@@ -2112,7 +2140,7 @@ def pick_cowork_setting(config: dict[str, Any], session: CoworkSession, title: s
 def select_cowork_model(config: dict[str, Any], session: CoworkSession) -> None:
     """Show local models and store one model choice for this Cowork session only."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "model", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "model", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · MODEL", config)
     print(f"Current: {Terminal().color('cyan', session.model)}\n")
@@ -2185,7 +2213,7 @@ def render_cowork_policy_picker(config: dict[str, Any], selected_index: int, ses
         (ToolPolicy.CODE, "write in project; commands follow run_confirm"),
     )
     clear_screen()
-    render_page_header(config, "cowork", "agent", "policy", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", "agent", "policy", cowork_session=session)
     render_section_header(width, "COWORK · AGENT · TOOL POLICY", config)
     print()
     for index, (policy, description) in enumerate(choices):
@@ -2268,7 +2296,7 @@ def run_cowork_prompt(
     effective_policy = policy_override or session.policy
     run = AgentRun(session.model, scope.root, effective_policy, prompt)
     schema_profile = cowork_schema_profile(session)
-    max_steps = load_max_steps(AGENT_CONFIG_PATH)
+    max_steps = session.step_limit()
     session_info_provider = lambda: format_session_info(
         run,
         schema_profile=schema_profile,
@@ -2374,7 +2402,7 @@ def run_cowork_one_shot(config: dict[str, Any], session: CoworkSession) -> None:
 def _run_cowork_one_shot(config: dict[str, Any], session: CoworkSession) -> None:
     """Ask for one objective, execute it, then return to the Agent menu."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "one-shot", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "one-shot", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · ONE-SHOT", config)
     prompt = input("Task (empty = cancel): ").strip()
@@ -2397,7 +2425,7 @@ def run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) ->
 def _run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) -> None:
     """Keep an independent agent conversation open until the user enters exit or quit."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "session", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "session", cowork_session=session)
     Terminal().c(f"Agent session ({session.agent_label}): {cowork_project_label(session.project_directory)} | {session.model} | {session.policy.value}")
     Terminal().y("Type 'exit' or 'quit' to return to Cowork Agent.")
     messages: list[dict[str, object]] = [{"role": "system", "content": cowork_system_prompt(session)}]
@@ -2424,7 +2452,7 @@ def _run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) -
 def show_cowork_recent_runs(config: dict[str, Any], session: CoworkSession) -> None:
     """Display the newest Cowork Agent records for the session-local project."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "recent runs", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "recent runs", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · RECENT RUNS", config)
     try:
@@ -2454,7 +2482,7 @@ def show_cowork_recent_runs(config: dict[str, Any], session: CoworkSession) -> N
 def show_cowork_setup_info(config: dict[str, Any], session: CoworkSession) -> None:
     """Show parsed Agent JSON settings without changing session-local choices."""
     clear_screen()
-    render_page_header(config, "cowork", session.agent_id, "setup-info", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", session.agent_id, "setup-info", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · SETUP-INFO", config)
     try:
@@ -2483,6 +2511,7 @@ def show_cowork_setup_info(config: dict[str, Any], session: CoworkSession) -> No
             "database_task": f"cowork_{session.agent_id}",
             "model": session.model,
             "system_prompt_files": [path.name for path in session.system_prompt_paths or ()],
+            "max_steps": session.step_limit(),
             "tool_schema_profile": cowork_schema_profile(session),
             "default_tool_schema_profile": schema_profile,
             "run_confirm": session.run_confirm,
@@ -2688,7 +2717,7 @@ def cowork_plan_status_label(terminal: Terminal, status: object) -> str:
 def create_cowork_plan(config: dict[str, Any], session: CoworkSession) -> None:
     """Collect a minimal user-controlled plan without starting a coding agent."""
     clear_screen()
-    render_page_header(config, "cowork", "plans", "new", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", "new", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · PLANS · NEW", config)
     print("A plan is preparation only; it does not run Code or modify project files.")
@@ -2735,7 +2764,7 @@ def create_cowork_plan(config: dict[str, Any], session: CoworkSession) -> None:
 def show_cowork_plans(config: dict[str, Any], session: CoworkSession) -> None:
     """Render all project-local plans and their explicit user-managed states."""
     clear_screen()
-    render_page_header(config, "cowork", "plans", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · PLANS", config)
     try:
@@ -2836,7 +2865,7 @@ def choose_cowork_plan_step(
 ) -> tuple[dict[str, object], int] | None:
     """Let the user explicitly choose one persisted plan step for an Agent run."""
     clear_screen()
-    render_page_header(config, "cowork", "plans", action, chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", action, cowork_session=session)
     width = int(config["width"])
     render_section_header(width, f"COWORK · PLANS · {action.upper()}", config)
     try:
@@ -3011,7 +3040,7 @@ def render_cowork_plans_menu(config: dict[str, Any], session: CoworkSession, sel
     width = int(config["width"])
     labels = ("new plan", "show plans", "send step to Code", "update step status")
     clear_screen()
-    render_page_header(config, "cowork", "plans", chat_model=session.model, project_directory=session.project_directory)
+    render_page_header(config, "cowork", "plans", cowork_session=session)
     render_section_header(width, "COWORK · PLANS", config)
     print(f"{terminal.color('bright_black', 'project:')} {terminal.color('cyan', cowork_project_label(session.project_directory))}")
     print("Plans are user-controlled. Sending a selected step starts one bounded Code run.")
@@ -5869,7 +5898,8 @@ def run_chat(config: dict[str, Any]) -> None:
     active_bot: dict[str, Any] | None = None
     active_num_ctx: int | None = None
     clear_screen()
-    render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+    render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
     render_chat_commands()
     while True:
         try:
@@ -5931,7 +5961,8 @@ def run_chat(config: dict[str, Any]) -> None:
             clear_chat_context(config)
             clear_chat_active_image(config)
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
             render_chat_commands()
             Terminal().print("white", "Chat context cleared.")
             continue
@@ -5946,7 +5977,8 @@ def run_chat(config: dict[str, Any]) -> None:
                 continue
             config["language"] = requested_language
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
             render_chat_commands()
             Terminal().print("white", f"Chat language set to {requested_language} for this session.")
             continue
@@ -5965,7 +5997,8 @@ def run_chat(config: dict[str, Any]) -> None:
                 Terminal().print("white", str(error))
                 continue
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
             render_chat_commands()
             Terminal().print("white",
                 f"Chat project switched to {config[CHAT_PROJECT_SUBDIR_OVERRIDE_KEY]} for this session only; "
@@ -5982,7 +6015,8 @@ def run_chat(config: dict[str, Any]) -> None:
                 active_rag_profile = None
                 removed_count = drop_chat_rag_context(config)
                 clear_screen()
-                render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+                render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
                 render_chat_commands()
                 Terminal().print("white", f"RAG disconnected; removed {removed_count} RAG context source(s).")
                 continue
@@ -5994,7 +6028,8 @@ def run_chat(config: dict[str, Any]) -> None:
             removed_count = drop_chat_rag_context(config)
             active_rag_profile = selected_rag_profile
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
             render_chat_commands()
             Terminal().print("white",
                 f"RAG wiki selected: {active_rag_profile.path.name}. "
@@ -6223,7 +6258,8 @@ def run_chat(config: dict[str, Any]) -> None:
             elif debug_action == "off":
                 chat_debug = False
             clear_screen()
-            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile)
+            render_page_header(config, "chat", chat_debug=chat_debug, chat_model=active_model, chat_rag=active_rag_profile,
+                       chat_task=active_task, num_ctx=active_num_ctx)
             render_chat_commands()
             Terminal().print("white", f"Chat debug: {'on' if chat_debug else 'off'}.")
             continue

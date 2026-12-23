@@ -60,7 +60,10 @@ The subsequent review receives the same thinking setting as the main run.
   `compact` (default) uses the catalog prompt. `extended` appends
   [coding workflows](cowork_coding_extended.md) for one-shot, interactive
   and Cowork plan work. This setting leaves the model, context size, tools
-  and permissions unchanged. Setup-info lists the active prompt files.
+  and permissions unchanged. The four coding profiles allow 16, 32, 64
+  and 128 model steps per request respectively, including the final reply.
+  The header shows this limit as `st`. Set `max_steps` on an agent in
+  `agents.json` or omit it to inherit the value from `cli_agent.json`. Setup-info lists the active prompt files.
 - **Agent working with hardware** is a deliberately restricted local agent for
   configured external hardware plus safe project inspection and diagnostics.
   It can obtain local date/time and run the fixed network diagnostic, but it
