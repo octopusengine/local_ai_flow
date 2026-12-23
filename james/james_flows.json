@@ -8,7 +8,14 @@
     "flow_chat_test2.txt",
     "flow_chat_test3.txt",
     "flow_test_inkling.txt",
-    "flow_test_inkling_8k.txt"
+    "flow_test_inkling_8k.txt",
+    "flow_muse_16k_smoke.txt",
+    "flow_muse_16k_full.txt",
+    "flow_test_muse.txt",
+    "flow_test_muse_8k.txt",
+    "flow_muse_64k_recall.txt",
+    "flow_muse_256k_recall.txt",
+    "flow_muse_1m_recall.txt"
   ],
   "flows_models": [
     "flow_mod_q35.txt",
@@ -30,7 +37,11 @@
     "flow_mod_inkling.txt",
     "flow_mod_inkling_cz.txt",
     "flow_mod_inkling_8k.txt",
-    "flow_mod_inkling_cz_8k.txt"
+    "flow_mod_inkling_cz_8k.txt",
+    "flow_mod_muse.txt",
+    "flow_mod_muse_cz.txt",
+    "flow_mod_muse_8k.txt",
+    "flow_mod_muse_cz_8k.txt"
   ],
   "flows_single": [
     "flow_voice_sky.txt",
@@ -53,7 +64,8 @@
     "flow_batch_mod3_cz.txt",
     "flow_batch_mod1mac_cz.txt",
     "flow_batch_mod2mac_cz.txt",
-    "flow_batch_mod3mac_cz.txt"
+    "flow_batch_mod3mac_cz.txt",
+    "flow_batch_mac_muse_inkling_16k_cz.txt"
   ],
   "flows_mcp_base": [
     "flow_mcp.txt",

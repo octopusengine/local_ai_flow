@@ -1710,8 +1710,26 @@ class JamesMenuTests(unittest.TestCase):
         )
         self.assertEqual(
             config["flows_test"],
-            ["flow_test.txt", "flow_base.txt", "flow_tools.txt", "flow_chat_test.txt", "flow_chat_test2.txt", "flow_chat_test3.txt"],
+            [
+                "flow_test.txt",
+                "flow_base.txt",
+                "flow_tools.txt",
+                "flow_chat_test.txt",
+                "flow_chat_test2.txt",
+                "flow_chat_test3.txt",
+                "flow_test_inkling.txt",
+                "flow_test_inkling_8k.txt",
+                "flow_muse_16k_smoke.txt",
+                "flow_muse_16k_full.txt",
+                "flow_test_muse.txt",
+                "flow_test_muse_8k.txt",
+                "flow_muse_64k_recall.txt",
+                "flow_muse_256k_recall.txt",
+                "flow_muse_1m_recall.txt",
+            ],
         )
+        for name in ("flow_mod_muse.txt", "flow_mod_muse_cz.txt", "flow_mod_muse_8k.txt", "flow_mod_muse_cz_8k.txt"):
+            self.assertIn(name, config["flows_models"])
         for flow_key in james.FLOW_CATEGORY_KEYS:
             for flow_name in config[flow_key]:
                 self.assertTrue((james.PROJECT_ROOT / "flows" / flow_name).is_file())
@@ -2847,13 +2865,17 @@ class JamesCoworkTests(unittest.TestCase):
     def test_cowork_agent_catalog_declares_light_code_hardware_and_nostr(self) -> None:
         profiles = james.load_cowork_agents_config()
 
-        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "hardware", "artist", "image_prompter", "musician", "nostr"))
+        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "code_muse", "code_muse_1m", "image_prompter_muse", "hardware", "artist", "image_prompter", "musician", "nostr"))
         self.assertEqual(profiles["light"].tool_schema_profile, "light")
         self.assertEqual(profiles["code"].tool_schema_profile, "extended")
         self.assertEqual(profiles["hardware"].tool_schema_profile, "hardware")
         self.assertEqual(profiles["nostr"].tool_schema_profile, "nostr")
         self.assertEqual(profiles["code"].agent_options["num_ctx"], 16384)
         self.assertEqual(profiles["code64"].agent_options["num_ctx"], 262144)
+        mac = james.load_james_config()["hardware_profiles"]["mac36"]["cowork_models"]
+        for key, size in [("code_muse", 262144), ("code_muse_1m", 1048576), ("image_prompter_muse", 65536)]:
+            self.assertEqual(profiles[key].agent_options["num_ctx"], size)
+            self.assertEqual(mac[key], "muse-glimmer-1.5:30b")
         self.assertEqual(profiles["code64"].agent_options["num_predict"], 32768)
         self.assertEqual(profiles["light"].agent_options["num_ctx"], 4096)
         self.assertEqual(profiles["hardware"].agent_options["num_ctx"], 8192)

@@ -28,6 +28,38 @@ Zprávu lze začít zkratkou pro prompt, například `/eli5 Vysvětli gravitaci`
 Úplný seznam příkazů a argumentů pro soubory najdete pod `/hlp`.
 Projektové soubory se hledají v aktivním projektu; `/proj` ukáže jeho nastavení.
 
+### Muse Glimmer na Macu
+
+V Setup → hardware vyberte MAC 36 GB (`mac36`). V Setup → models
+zkontrolujte, že Ollama nabízí `muse-glimmer-1.5:30b`.
+
+V Chatu příkaz `/task` vypíše úlohy. Zvolená úloha nastaví model
+i limity pro aktuální relaci. Příkaz `/mod` mění pouze model.
+
+- `/task task_muse.json` nastaví kontext 16K a výstup až 2048 tokenů.
+- `/task task_muse_8k.json` zachová 16K a povolí výstup až 8192 tokenů.
+- Pro delší vstupy použijte `/task task_muse_64k_ctx.json`,
+  `/task task_muse_256k_ctx.json` nebo `/task task_muse_1024k_ctx.json`.
+  Všechny tři povolují výstup až 8192 tokenů.
+
+Pro trvalou změnu Chatu na Macu upravte v `james/james.json` položky
+`model` a `chat_task` v `hardware_profiles.mac36`. Pro Muse použijte
+`muse-glimmer-1.5:30b` a `task_muse.json`. Pro Inkling zadejte jeho
+přesný název a `task_inkling.json`. Nastavení platí od další relace.
+
+Ve Flow → TEST spusťte `flow_muse_16k_smoke.txt`, pak
+`flow_muse_16k_full.txt`. U obrazových promptů zkontrolujte i obsah.
+Testy `flow_muse_64k_recall.txt`, `flow_muse_256k_recall.txt` a
+`flow_muse_1m_recall.txt` hledají kód ze začátku archivu. Spouštějte
+je jednotlivě a sledujte tlak na paměť a swap. Název udává požadované
+okno. Skutečný počet vstupních tokenů najdete v `results[].raw.prompt_eval_count`
+v souboru `dest/model_tests/<čas>/report.json`.
+
+Pro ruční hodnocení vyberte ve Flow → TEST `flow_test_muse.txt`
+nebo ve Flow → MODELS `flow_mod_muse_cz.txt` či `flow_mod_muse.txt` (EN).
+Tyto testy přepnou projekt na `project_test_mod` a selektor na `mod`.
+Varianty `_8k` zvýší výstupní limit při stejném kontextu 16K.
+
 ### Inkling na Macu s 32/36 GB RAM
 
 Model nainstalujte v terminálu příkazem
@@ -38,9 +70,6 @@ V Chatu vyberte `/task task_inkling.json`: nastaví model Inkling, kontext 4096,
 výstupní limit 2048, teplotu 0 a seed 123. Volitelný
 `/task task_inkling_8k.json` zvýší výstupní limit na 8192; kontext zůstává 4096.
 Samotné `/mod inkling-2-mini:26b-a5b-nvfp4` mění pouze model, nikoli limity úlohy.
-Pro trvalou výchozí volbu upravte `defaults.default_task32` na
-`task_inkling.json` v `james/chat_cmd.json` (Setup → james_chat ukáže konfiguraci).
-Tato volba platí pro CPU 32 GB i MAC 36 GB; `/task` mění jen aktuální relaci.
 
 Flow → models nabízí EN/CZ testy Inklingu včetně variant `_8k`; Flow → test
 obsahuje cílenou sadu. Vyšší limit zlepšil úplnost odpovědí, ale neopravil
@@ -50,13 +79,18 @@ historické chyby ani jazykové nedostatky překladu. Viz
 
 ## Cowork
 
-Vyberte profil Light, Coding, Hardware, Artist, Musician nebo Nostr.
+V profilu `mac36` nabízí Muse agenty `code_muse` (256K),
+`code_muse_1m` (1 048 576 tokenů) a `image_prompter_muse` (64K).
+Inkling zůstává u `code64` (256K) a `image_prompter` (64K).
+Mapování určuje `cowork_models`. Bez přiřazení se použije model
+hardwarového profilu, například na CPU.
+
 Profil určuje model a dostupné nástroje. Řiďte se zobrazeným ovládáním relace
 a posuzujte požadavky nástrojů, které vyžadují potvrzení.
 Plans spravuje projektové plány; Activity je zatím pouze připravená položka.
 
 Artist se specializuje na HTML/SVG; Musician vytváří Sonic Pi Ruby a MIDI
-bez validace kódu či přehrávání. Oba mají výchozí model `qwen3.5:latest`.
+bez validace kódu či přehrávání. V profilu `mac36` oba používají `qwen3.5:latest`.
 Profily vybírají stručné `.md` instrukce přes `system_prompt_files` v
 `agent/agents.json`. Po změně instrukcí spusťte novou agentní relaci.
 

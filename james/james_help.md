@@ -27,6 +27,38 @@ Prompt shortcuts can begin a message, for example `/eli5 Explain gravity`.
 See `/hlp` for the full command list and file arguments. Project files are
 resolved within the active project; `/proj` shows its settings.
 
+### Muse Glimmer on Mac
+
+Select MAC 36 GB (`mac36`) under Setup → hardware. Check that
+Setup → models lists `muse-glimmer-1.5:30b` in Ollama.
+
+In Chat, `/task` lists tasks. Selecting one sets the model and limits
+for this session. The `/mod` command changes only the model.
+
+- `/task task_muse.json` sets a 16K window and allows 2048 output tokens.
+- `/task task_muse_8k.json` keeps 16K and allows 8192 output tokens.
+- For longer inputs use `/task task_muse_64k_ctx.json`,
+  `/task task_muse_256k_ctx.json` or `/task task_muse_1024k_ctx.json`.
+  All three allow 8192 output tokens.
+
+To change future Mac Chat sessions, edit `model` and `chat_task` under
+`hardware_profiles.mac36` in `james/james.json`. For Muse, use
+`muse-glimmer-1.5:30b` and `task_muse.json`. For Inkling, use its
+exact model tag and `task_inkling.json`.
+
+In Flow → TEST, run `flow_muse_16k_smoke.txt` followed by
+`flow_muse_16k_full.txt`. Review image prompts manually as well.
+The files `flow_muse_64k_recall.txt`, `flow_muse_256k_recall.txt` and
+`flow_muse_1m_recall.txt` test recall of a code at the start of an archive.
+Run each separately and monitor memory pressure and swap. The filename
+gives the requested window. Check actual input tokens in
+`results[].raw.prompt_eval_count` in `dest/model_tests/<timestamp>/report.json`.
+
+For manual review select `flow_test_muse.txt` in Flow → TEST or
+`flow_mod_muse_cz.txt` and `flow_mod_muse.txt` (English) in Flow → MODELS.
+These tests switch the project to `project_test_mod` and selector to `mod`.
+The `_8k` variants raise the output limit while retaining the 16K window.
+
 ### Inkling on a Mac with 32/36 GB RAM
 
 Install the model in a terminal with
@@ -38,9 +70,6 @@ context, 2048-token output limit, temperature 0, and seed 123. The optional
 `/task task_inkling_8k.json` raises the output limit to 8192 while keeping
 the context at 4096. `/mod inkling-2-mini:26b-a5b-nvfp4` changes only the model,
 so it retains the current task's limits.
-For a persistent default, set `defaults.default_task32` to `task_inkling.json`
-in `james/chat_cmd.json` (Setup → james_chat displays this configuration).
-This default applies to CPU 32 GB and MAC 36 GB; `/task` affects only the session.
 
 Flow → models includes English/Czech Inkling tests and their `_8k` variants;
 Flow → test includes the targeted suite. A higher output limit improved
@@ -50,13 +79,17 @@ and the [Ollama model](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4).
 
 ## Cowork
 
-Choose Light, Coding, Hardware, Artist, Musician, or Nostr.
+On `mac36`, Muse powers `code_muse` (256K), `code_muse_1m` (1,048,576
+tokens) and `image_prompter_muse` (64K). Inkling remains assigned to
+`code64` (256K) and `image_prompter` (64K). Agents without a
+`cowork_models` entry use the hardware profile's model, as on CPU.
+
 The profile determines its model and available tools. Follow the displayed
 session controls and review tool requests when confirmation is required.
 Plans manages project plans; Activity is currently a placeholder.
 
 Artist specializes in HTML/SVG; Musician creates Sonic Pi Ruby and MIDI files
-without code validation or playback. Both default to `qwen3.5:latest`.
+without code validation or playback. On `mac36`, both use `qwen3.5:latest`.
 Profiles select concise `.md` instructions through `system_prompt_files` in
 `agent/agents.json`. Start a new agent session after editing instructions.
 

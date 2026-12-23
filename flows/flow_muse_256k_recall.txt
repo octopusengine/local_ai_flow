@@ -1,0 +1,2 @@
+# Muse Glimmer / 256k / report in dest/model_tests
+python3 run_model_tests.py --suite flows/muse_context.json --groups 256k --num-ctx 262144

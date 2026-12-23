@@ -1,0 +1,23 @@
+[
+  {
+    "id": "recall_64k",
+    "group": "64k",
+    "prompt": "Archive starts here.\nTARGET_CODE=OPAL-4972\n{padding}\nEnd of archive. Return only the value of TARGET_CODE from the beginning.",
+    "padding_lines": 3000,
+    "exact": "OPAL-4972"
+  },
+  {
+    "id": "recall_256k",
+    "group": "256k",
+    "prompt": "Archive starts here.\nTARGET_CODE=NEFRIT-5301\n{padding}\nEnd of archive. Return only the value of TARGET_CODE from the beginning.",
+    "padding_lines": 12000,
+    "exact": "NEFRIT-5301"
+  },
+  {
+    "id": "recall_1m",
+    "group": "1m",
+    "prompt": "Archive starts here.\nTARGET_CODE=RUBIN-1837\n{padding}\nEnd of archive. Return only the value of TARGET_CODE from the beginning.",
+    "padding_lines": 48000,
+    "exact": "RUBIN-1837"
+  }
+]

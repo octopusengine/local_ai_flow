@@ -1,0 +1,2 @@
+# Muse Glimmer / full / report in dest/model_tests
+python3 run_model_tests.py

@@ -8,15 +8,28 @@ James is a local terminal menu for Ollama workflows.
 - `Database` browses stored tasks and answers.
 - `RAG` builds and queries local knowledge bases from project sources.
 - `MCP` provides access to base Model Context Protocol services and optional modules for BLE hardware and Nostr.
+- `RLPC` runs Laya for structured decisions over documents and shows its local models.
 - `Setup` configures the project, language, and Ollama settings.
 
 James uses the shared client in `lib/wrapp_ollama.py`: directly in agent sessions, and through `runner.py` and `cli_ollama.py` in regular flows. Speech is handled by `cli_speech.py`, which calls the Piper library; recording transcription uses Whisper.
+
+## Recent additions
+
+- **Mac Studio M5 Max** — Select MAC 36 GB (`mac36`) under Setup → hardware. Cowork offers `muse-glimmer-1.5:30b` alongside Inkling for coding (256K or 1M) and image prompting (64K).
+- **Muse tests** — Start with the 16K smoke test in Flow → TEST. Then check recall from long documents at 64K, 256K and 1M. Flow → MODELS includes Czech and English questions for both Muse and Inkling.
+- **RLPC / Laya:** `Laya test` runs `cli_laya.py -v`; `cli_laya.json` shows its configuration; `models` shows package version, model descriptions and local download status. Checkpoints `english`, `multilingual` and `typed-decisions` have yellow headings. Laya uses its own model files and Python runtime dependencies. Prepared examples are in the Flow category `RLPC_Laya`.
+- **Creative Cowork agents:** Artist works with HTML and SVG, including screenshot inspection when browser and vision support are available. Musician creates Sonic Pi Ruby and MIDI files without claiming code validation or playback. On `mac36`, both use `qwen3.5:latest`.
+- **Editable instructions:** `agent/agents.json` selects concise Markdown role/skill files. Musician has standalone instructions; Artist also uses the shared coding instructions.
+- **Project and history consistency:** each Cowork agent has its own temporary project selection. Logs follow that project; completed DB records identify the project and agent. `setup-info` shows the active paths.
+- **Setup catalogs:** `agents` separates profiles with purple headings; `tools` lists all declared tools, parameters and profile membership directly from the schema.
+
+See Help for dependencies, configuration and examples.
 
 ## Related library versions
 
 ```text
 wrapp_ollama:   0.25.11
-wrapp_log:      0.26.06
+wrapp_log:      0.26.07
 wrapp_terminal: 0.25.01
 wrapp_md:       0.26.07
 wrapp_system:   0.26.01
@@ -26,4 +39,5 @@ wrapp_vector:   0.1
 wrapp_img:      0.26.02
 wrapp_whisper:  0.26.02
 wrapp_ffmpeg:   0.26.01
+cli_laya:      0.1.1
 ```

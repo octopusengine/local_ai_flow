@@ -1,0 +1,13 @@
+{
+  "type": "prompt",
+  "model": "muse-glimmer-1.5:30b",
+  "think": false,
+  "options": {
+    "temperature": 0,
+    "seed": 123,
+    "num_predict": 8192,
+    "num_ctx": 16384,
+    "repeat_penalty": 1.1
+  },
+  "default_output_file": "temporary.txt"
+}

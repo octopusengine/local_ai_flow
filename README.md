@@ -69,6 +69,7 @@ ollama pull qwen3.5:4b
 
 | Model / pull argument | Approx. size | Max. context (tokens) | Specialization |
 | --- | ---: | ---: | --- |
+| `muse-glimmer-1.5:30b` | Check locally | 1M (reported) | Mac evaluation for coding and image prompting |
 | [inkling-2-mini:26b-a5b-nvfp4](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4) | 20 GB | 1M | Coding, tool use, visual reasoning; NVFP4 MLX build for Apple silicon |
 | [qwen3.8:latest](https://ollama.com/library/qwen3.8) | 17 GB | 256K | Coding, research, vision, agent tasks |
 | [qwen3.8:27b-mlx](https://ollama.com/library/qwen3.8) | 18 GB | 256K | Coding, research, vision, agent tasks; MLX build |
@@ -85,6 +86,27 @@ supports its MLX build. MedGemma is specialized for healthcare, so it is not
 the first choice for general software development. [Qwen3.8](https://ollama.com/library/qwen3.8),
 [Ornith-1.5](https://ollama.com/library/ornith-1.5),
 [MedGemma](https://ollama.com/library/medgemma)
+
+**Muse Glimmer 1.5** is configured for the Mac Studio M5 Max. Check the
+installed build with `ollama show muse-glimmer-1.5:30b` and its size with
+`ollama list`. The 1M window is user-reported. Memory fit and performance
+on this Mac still need verification.
+
+- **James → Flow → TEST** starts with a [16K smoke test](flows/flow_muse_16k_smoke.txt)
+  and a [full automatic suite](flows/flow_muse_16k_full.txt) for Muse.
+  From the project root run `python3 runner.py flow_muse_16k_smoke.txt`.
+  Run recall at [64K](flows/flow_muse_64k_recall.txt),
+  [256K](flows/flow_muse_256k_recall.txt) and [1M](flows/flow_muse_1m_recall.txt)
+  separately while monitoring memory pressure and swap. These are requested
+  window sizes. Check actual input tokens in `results[].raw.prompt_eval_count`
+  in `dest/model_tests/<timestamp>/report.json`.
+- **TEST** also has the [manual suite](flows/flow_test_muse.txt).
+  **MODELS** has [English](flows/flow_mod_muse.txt) and
+  [Czech](flows/flow_mod_muse_cz.txt) questions. These manual flows select
+  `project_test_mod` and selector `mod`. All use 16K context. The `_8k`
+  variants allow 8192 output tokens instead of 2048.
+- **James → mac36** offers `image_prompter_muse` (64K), `code_muse` (256K)
+  and `code_muse_1m` (1,048,576). The Inkling agents remain available.
 
 **Inkling 2 Mini** is a looped MoE model from Thinking Machines Lab with
 26.4B total parameters and 5.4B effective active parameters per token, text/image
@@ -106,7 +128,7 @@ verification. Try [the targeted suite](flows/flow_test_inkling.txt),
 tool calling, or vision.
 
 Sizes reflect the local inventory and may differ after a pull; `latest` tags
-can change. Context limits follow the linked Ollama model listings (checked
+can change. Except for Muse, context limits follow the linked Ollama model listings (checked
 2026-09-24; Inkling checked 2026-11-29). These RAM groups assume one model at a time with a reduced
 runtime context, not its maximum window. Model size is not total RAM usage:
 context and runtime buffers need additional memory, especially for `gpt-oss`
