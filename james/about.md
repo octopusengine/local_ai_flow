@@ -15,6 +15,8 @@ James uses the shared client in `lib/wrapp_ollama.py`: directly in agent session
 
 ## Recent additions
 
+[Muse Glimmer 1.5](../assistant/models/muse-glimmer-1.5.md) · [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) · [Flow → BATCH](../flows/flow_batch_mac_muse_inkling_16k_cz.txt)
+
 - **Mac Studio M5 Max** — Select MAC 36 GB (`mac36`) under Setup → hardware. Cowork offers `muse-glimmer-1.5:30b` alongside Inkling for coding (256K or 1M) and image prompting (64K).
 - **Muse tests** — Start with the 16K smoke test in Flow → TEST. Then check recall from long documents at 64K, 256K and 1M. Flow → MODELS includes Czech and English questions for both Muse and Inkling.
 - **RLPC / Laya:** `Laya test` runs `cli_laya.py -v`; `cli_laya.json` shows its configuration; `models` shows package version, model descriptions and local download status. Checkpoints `english`, `multilingual` and `typed-decisions` have yellow headings. Laya uses its own model files and Python runtime dependencies. Prepared examples are in the Flow category `RLPC_Laya`.

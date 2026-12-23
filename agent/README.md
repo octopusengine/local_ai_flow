@@ -21,7 +21,7 @@ Hardware model defaults live in `james/james.json` under `hardware_profiles`.
 The persisted `hardware` key selects the profile through James → Setup → hardware.
 Each profile declares `model` and `chat_task`; optional `cowork_models` maps agent
 IDs to model exceptions. CPU 16 GB uses Qwen 3.5, CPU 32 GB uses Qwen 3.8;
-Mac 36 GB preserves the agent-specific models, including Inkling and MLX.
+Mac 36 GB assigns [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) to `code64` and `image_prompter`, and [Muse Glimmer](../assistant/models/muse-glimmer-1.5.md) to `code_muse`, `code_muse_1m` and `image_prompter_muse`.
 Chat and Cowork apply these defaults when opened. Manual model/task selections
 remain local to that session. Agent `model` fields remain fallback values for
 older James configurations without `hardware_profiles`.

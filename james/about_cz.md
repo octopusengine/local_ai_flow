@@ -15,6 +15,8 @@ James používá sdíleného klienta `lib/wrapp_ollama.py`: v agentních relací
 
 ## Poslední novinky
 
+[Muse Glimmer 1.5](../assistant/models/muse-glimmer-1.5.md) · [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) · [Flow → BATCH](../flows/flow_batch_mac_muse_inkling_16k_cz.txt)
+
 - **Mac Studio M5 Max** — V Setup → hardware zvolte MAC 36 GB (`mac36`). V Cowork můžete vedle Inklingu vybrat `muse-glimmer-1.5:30b` pro programování (256K nebo 1M) a přípravu obrazových promptů (64K).
 - **Testy Muse** — Ve Flow → TEST začněte krátkým testem 16K. Pak můžete ověřit vyhledání údaje v dlouhém textu při 64K, 256K a 1M. Flow → MODELS nabízí české a anglické otázky pro Muse i Inkling.
 - **RLPC / Laya:** `Laya test` spouští `cli_laya.py -v`; `cli_laya.json` zobrazí konfiguraci; `models` ukáže verzi balíčku, popisy modelů a stav lokálního stažení. Checkpointy `english`, `multilingual` a `typed-decisions` mají žluté nadpisy. Laya používá vlastní modelové soubory a Python závislosti. Připravené příklady najdete ve Flow kategorii `RLPC_Laya`.

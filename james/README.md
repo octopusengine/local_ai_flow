@@ -95,6 +95,10 @@ At the start of a Chat session, the active model is read from the selected task.
 Use `/hlp` inside Chat for the local Chat-command list and `/cmd` for the localized, rendered Prompt shortcut command catalog. Setup → Slash Commands provides the same catalog outside Chat.
 On Linux, Chat explicitly keeps the current session's prompt history through GNU readline, so ↑ and ↓ recall earlier prompts.
 
+### Mac model guides
+
+See [Muse Glimmer 1.5](../assistant/models/muse-glimmer-1.5.md) and [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) for the Mac profiles and task files. In Flow → BATCH, select the [16K Czech comparison](../flows/flow_batch_mac_muse_inkling_16k_cz.txt) to run both models on the same questions.
+
 ### Inkling on a Mac with 32/36 GB RAM
 
 Install the model in a terminal with
@@ -106,9 +110,8 @@ context, 2048-token output limit, temperature 0, and seed 123. The optional
 `/task task_inkling_8k.json` raises the output limit to 8192 while keeping
 the context at 4096. `/mod inkling-2-mini:26b-a5b-nvfp4` changes only the model,
 so it retains the current task's limits.
-For a persistent default, set `defaults.default_task32` to `task_inkling.json`
-in `james/chat_cmd.json` (Setup → james_chat displays this configuration).
-This default applies to CPU 32 GB and MAC 36 GB; `/task` affects only the session.
+For future Mac sessions set `hardware_profiles.mac36.model` and
+`hardware_profiles.mac36.chat_task` in [james.json](james.json).
 
 Flow → models includes English/Czech Inkling tests and their `_8k` variants;
 Flow → test includes the targeted suite. A higher output limit improved

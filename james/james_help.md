@@ -27,6 +27,8 @@ Prompt shortcuts can begin a message, for example `/eli5 Explain gravity`.
 See `/hlp` for the full command list and file arguments. Project files are
 resolved within the active project; `/proj` shows its settings.
 
+[Muse Glimmer 1.5](../assistant/models/muse-glimmer-1.5.md) · [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) · [Flow → BATCH](../flows/flow_batch_mac_muse_inkling_16k_cz.txt)
+
 ### Muse Glimmer on Mac
 
 Select MAC 36 GB (`mac36`) under Setup → hardware. Check that

@@ -1,6 +1,6 @@
 # Lokální modely na Macu s 36 GB RAM: listopad 2026
 
-Aktualizováno 29. 11. 2026 podle `mac_report2`. Srovnání `inkling-2-mini:26b-a5b-nvfp4` a `qwen3.8:latest`; starší rozbor z `mac_report` je zachován níže jako historická příloha.
+Aktualizováno 29. 11. 2026 podle `mac_report2`. Srovnání [`inkling-2-mini:26b-a5b-nvfp4`](inkling-2-mini.md) a `qwen3.8:latest`; starší rozbor z `mac_report` je zachován níže jako historická příloha.
 
 ## Aktuální výsledek a změna verdiktu
 

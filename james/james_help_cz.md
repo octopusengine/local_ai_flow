@@ -28,6 +28,8 @@ Zprávu lze začít zkratkou pro prompt, například `/eli5 Vysvětli gravitaci`
 Úplný seznam příkazů a argumentů pro soubory najdete pod `/hlp`.
 Projektové soubory se hledají v aktivním projektu; `/proj` ukáže jeho nastavení.
 
+[Muse Glimmer 1.5](../assistant/models/muse-glimmer-1.5.md) · [Inkling 2 Mini](../assistant/models/inkling-2-mini.md) · [Flow → BATCH](../flows/flow_batch_mac_muse_inkling_16k_cz.txt)
+
 ### Muse Glimmer na Macu
 
 V Setup → hardware vyberte MAC 36 GB (`mac36`). V Setup → models

@@ -4,7 +4,7 @@ This directory contains the reusable building blocks that define how the local A
 
 - [Capabilities](capabilities/) — focused instruction modules that add a domain or output skill, such as programming, translation, HTML, or document writing.
 - [Commands](commands/README.md) — the slash-command catalog, its generated English and Czech overviews, and the source `sc.json` definitions.
-- [Models](models/README.md) — locally recorded metadata for the Ollama models used or evaluated by the project.
+- [Models](models/README.md) — local metadata and source-linked model guides for the Ollama models used or evaluated by the project.
 - [Profiles](profiles/) — reusable assistant personas, including teacher and Holly variants.
 - [Tasks](tasks/) — task JSON files that compose defaults, instructions, profiles, capabilities, and model settings for a concrete workflow.
 

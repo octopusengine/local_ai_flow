@@ -69,7 +69,7 @@ ollama pull qwen3.5:4b
 
 | Model / pull argument | Approx. size | Max. context (tokens) | Specialization |
 | --- | ---: | ---: | --- |
-| `muse-glimmer-1.5:30b` | Check locally | 1M (reported) | Mac evaluation for coding and image prompting |
+| [muse-glimmer-1.5:30b](https://ollama.com/library/muse-glimmer-1.5) | 19 GB | 1M | Mac evaluation for coding and image prompting |
 | [inkling-2-mini:26b-a5b-nvfp4](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4) | 20 GB | 1M | Coding, tool use, visual reasoning; NVFP4 MLX build for Apple silicon |
 | [qwen3.8:latest](https://ollama.com/library/qwen3.8) | 17 GB | 256K | Coding, research, vision, agent tasks |
 | [qwen3.8:27b-mlx](https://ollama.com/library/qwen3.8) | 18 GB | 256K | Coding, research, vision, agent tasks; MLX build |
@@ -87,9 +87,9 @@ the first choice for general software development. [Qwen3.8](https://ollama.com/
 [Ornith-1.5](https://ollama.com/library/ornith-1.5),
 [MedGemma](https://ollama.com/library/medgemma)
 
-**Muse Glimmer 1.5** is configured for the Mac Studio M5 Max. Check the
+**[Muse Glimmer 1.5](assistant/models/muse-glimmer-1.5.md)** is configured for the Mac Studio M5 Max. Check the
 installed build with `ollama show muse-glimmer-1.5:30b` and its size with
-`ollama list`. The 1M window is user-reported. Memory fit and performance
+`ollama list`. Ollama lists a 1M window. Memory fit and performance
 on this Mac still need verification.
 
 - **James → Flow → TEST** starts with a [16K smoke test](flows/flow_muse_16k_smoke.txt)
@@ -108,7 +108,7 @@ on this Mac still need verification.
 - **James → mac36** offers `image_prompter_muse` (64K), `code_muse` (256K)
   and `code_muse_1m` (1,048,576). The Inkling agents remain available.
 
-**Inkling 2 Mini** is a looped MoE model from Thinking Machines Lab with
+**[Inkling 2 Mini](assistant/models/inkling-2-mini.md)** is a looped MoE model from Thinking Machines Lab with
 26.4B total parameters and 5.4B effective active parameters per token, text/image
 input, and an Apache 2.0 license. The linked NVFP4 tag is an MLX build; the
 publisher supports Apple silicon Macs with at least 32 GB of memory.
@@ -127,8 +127,8 @@ verification. Try [the targeted suite](flows/flow_test_inkling.txt),
 `python3 runner.py flow_test_inkling.txt`. These tests do not benchmark coding,
 tool calling, or vision.
 
-Sizes reflect the local inventory and may differ after a pull; `latest` tags
-can change. Except for Muse, context limits follow the linked Ollama model listings (checked
+Sizes reflect the local inventory and Ollama listings and may differ after a pull; `latest` tags
+can change. Context limits follow the linked Ollama model listings (checked
 2026-09-24; Inkling checked 2026-11-29). These RAM groups assume one model at a time with a reduced
 runtime context, not its maximum window. Model size is not total RAM usage:
 context and runtime buffers need additional memory, especially for `gpt-oss`
