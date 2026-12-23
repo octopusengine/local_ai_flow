@@ -4,10 +4,14 @@ Pro výběr modelu na programování začni [srovnáním James Cowork na Macu](m
 
 ## James Cowork a programování
 
+[Bludiště · 23. 12. 2026](mac26_bludiste.md) srovnává hledání nejkratší cesty v Pythonu. Všechny tři algoritmy prošly 9 216 mapami. Rozdíly ukázaly validace a testování příkazové řádky. Časy jsou uvedeny mimo hodnocení funkčnosti.
+
+[Skladový deník · 23. 12. 2026](mac26_sklad.md) porovnává tři řešení v Pythonu od importu CSV po přehled zásob. Muse nejlépe zvládl chybějící soubory a duplicity. Report obsahuje i doplňkové testy a srovnání času a kroků.
+
 [Offline nástěnka úkolů · 23. 12. 2026](mac26_ukoly.md) porovnává Muse Glimmer, Qwen a Inkling 2 Mini na Macu s 36 GB RAM. Sleduje funkčnost aplikace, práci s nástroji, testování a počet kroků. Muse nejlépe ověřil chování v prohlížeči, Qwen zanechal spustitelné testy. Pro samostatnou tvorbu kódu u Inklingu použij druhý pokus. V prvním měl přístup k řešení Muse.
 
-- [Přesné zadání](../james_reporty/muse_ukoly/src_ukoly.txt) a [další připravené úlohy](../proj_src/)
-- Podklady jednotlivých běhů – [Muse](../james_reporty/muse_ukoly/), [Qwen](../james_reporty/qwenn_ukoly/), [Inkling poprvé](../james_reporty/inkl_ukoly/) a [Inkling v čistém projektu](../james_reporty/inkl_ukoly2/)
+- [Přesné zadání](../james_reporty/ukoly_bak/muse_ukoly/src_ukoly.txt) a [další připravené úlohy](../proj_src/)
+- Podklady jednotlivých běhů – [Muse](../james_reporty/ukoly_bak/muse_ukoly/), [Qwen](../james_reporty/ukoly_bak/qwenn_ukoly/), [Inkling poprvé](../james_reporty/ukoly_bak/inkl_ukoly/) a [Inkling v čistém projektu](../james_reporty/ukoly_bak/inkl_ukoly2/)
 
 ## Srovnání modelů podle úlohy a počítače
 
