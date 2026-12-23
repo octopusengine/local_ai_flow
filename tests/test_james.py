@@ -1725,6 +1725,7 @@ class JamesMenuTests(unittest.TestCase):
                 "flow_test_muse_8k.txt",
                 "flow_muse_64k_recall.txt",
                 "flow_muse_256k_recall.txt",
+                "flow_test_3models_mac_16k_cz.txt",
                 "flow_muse_1m_recall.txt",
             ],
         )
