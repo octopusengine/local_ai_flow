@@ -29,13 +29,45 @@ Loop over prompt names beginning with a prefix:
     @endfor
 Names come from prompt_file directories (default ./prom), sorted without
 duplicates, without the .txt extension. No matches is an error.
+Multiple prefixes match any of the listed prefixes. Each matching name
+appears once, even when prefixes overlap. The same applies to @random:
+    $M = @random in @prefix("mod_", "mod1_")
 
 Pick one random value each time an assignment executes (also inside loops):
     $D = @random in @prefix("d_")
     $D = @random in d_dress,d_other,d_coat
+    $color = @random in "dark pink, glossy","deep blue, metallic",silver
+    $C = @random_color
     $T = @random in 10..30 step 5
+
+    $style = @random in (/env_cybga,/mj_cyb,/l_top), (/env_steami,/mj_steam,l_night)
+    python cli_image.py -b "$style"
+
+Parenthesized groups are alternatives. One group is drawn per assignment
+and its prompt fragments are joined in order. Leading slashes are optional
+inside groups. Use the resulting variable directly as prompt text.
+
+An optional quoted first item names a group in both @random and @for.
+Use letters, digits, underscores or hyphens. Without a label the first
+fragment name is used. The label is excluded from the prompt.
+    $style = @random in ("cyb", /env_cybga, @prefix("mod_cyb"), /mj_cyb), ("steam", /env_steami, /mj_steam)
+    python cli_image.py -p "$style" -n ./dest/$style_name
+Each @prefix inside a selected group draws one fragment independently,
+also in @for. Multiple prefixes per draw are supported.
+
+Visit groups in order, with a one-based $style_index for output names:
+    @for style in
+        (/env_cybga, /mj_cyb),
+        (/env_steami, /mj_steam)
+        python cli_image.py -p "$style" -n ./dest/style_$style_index
+    @endfor
+Both @random and @for accept this multiline layout. Separate groups
+with commas. For a single @for group use a leading slash on its first
+fragment, since (a,b) is also the traditional plain value list.
+
 In addition to @for sources, pick a single PNG/JPG/JPEG path (no recursion):
     $img = @random in @files_in_dir("./src/artifacts")
+    $N = @file_name($img)  # ar30.jpeg -> ar30
     python cli_image.py -e $img -p "Render in glass."
 Selections may repeat. The cli_image.py -s seed does not seed these choices.
 
@@ -94,7 +126,7 @@ from prompt_paths import find_prompt, prompt_entries
 
 ROOT = Path(__file__).resolve().parent
 FLOW_DIR = ROOT / "flow"
-VERSION = "v0.92"
+VERSION = "v0.93"
 
 # Keep runner diagnostics and expanded prompts Unicode-safe on supported terminals.
 for _stream in (sys.stdout, sys.stderr):
@@ -137,6 +169,7 @@ class ForBlock:
     values: list[str]
     body: list[object]
     prefix: str | None = None
+    grouped: bool = False
 
 
 Node = Command | Assignment | Exit | ForBlock
@@ -177,6 +210,14 @@ def replace_variables(text: str, variables: dict[str, str]) -> str:
 # FOR values
 # ----------------------------------------------------------------------
 
+def parse_prefixes(spec: str, location: str) -> tuple[str, ...]:
+    match = re.fullmatch(r"@prefix\s*\((.*)\)", spec)
+    args = split_arguments(match[1]) if match else []
+    if not args or not all(re.fullmatch(r'''(["'])[A-Za-z0-9_-]+\1''', arg) for arg in args):
+        raise FlowError(f'{location}expected @prefix("prefix") or @prefix("first", "second", ...)')
+    return tuple(arg[1:-1] for arg in args)
+
+
 def parse_for_values(spec: str, path: Path | None = None, line_number: int = 0) -> list[str]:
     """
     Parse:
@@ -196,10 +237,7 @@ def parse_for_values(spec: str, path: Path | None = None, line_number: int = 0) 
     spec = spec.strip()
 
     if spec.startswith("@prefix"):
-        match = re.fullmatch(r'''@prefix\s*\(\s*(["'])([A-Za-z0-9_-]+)\1\s*\)''', spec)
-        if not match:
-            raise FlowError(f'{location}expected @prefix("prefix")')
-        prefix = match.group(2)
+        prefixes = parse_prefixes(spec, location)
         try:
             config_path = ROOT / "cli_image.json"
             config = json.loads(config_path.read_text(encoding="utf-8-sig")) if config_path.exists() else {}
@@ -214,14 +252,14 @@ def parse_for_values(spec: str, path: Path | None = None, line_number: int = 0) 
                     continue
                 for candidate in directory.iterdir():
                     if (candidate.is_file() and candidate.suffix == ".txt"
-                            and candidate.stem.startswith(prefix)
+                            and candidate.stem.startswith(prefixes)
                             and re.fullmatch(r"[A-Za-z0-9_-]+", candidate.stem)):
                         names.add(candidate.stem)
         except (OSError, UnicodeError, ValueError) as exc:
             raise FlowError(f"{location}cannot list @prefix prompts: {exc}") from exc
         if not names:
-            raise FlowError(f"{location}no prompts match @prefix({prefix!r})")
-        print(f'@prefix("{prefix}"): Loaded {len(names)} matching prompt files.')
+            raise FlowError(f"{location}no prompts match {spec}")
+        print(f'{spec}: Loaded {len(names)} matching prompt files.')
         return sorted(names)
 
     # Optional surrounding parentheses are allowed.
@@ -352,7 +390,8 @@ def parse_flow(path: Path) -> list[Node]:
     stack: list[list[Node]] = [root]
     for_stack: list[ForBlock] = []
 
-    for line_number, raw_line in enumerate(lines, start=1):
+    remaining = iter(enumerate(lines, start=1))
+    for line_number, raw_line in remaining:
         line = raw_line.strip()
 
         if not line:
@@ -360,6 +399,15 @@ def parse_flow(path: Path) -> list[Node]:
 
         if line.startswith("#"):
             continue
+
+        header = re.fullmatch(r"(?:@for\s+\w+|\$\w+\s*=\s*@random)\s+in(?:\s+(\(.*))?", line, re.I)
+        if header:
+            while line.endswith(",") or line.lower().endswith(" in"):
+                part = next((s.strip() for _, s in remaining
+                             if s.strip() and not s.lstrip().startswith("#")), "")
+                if not part.startswith("("):
+                    raise FlowError(f"{path.name}:{line_number}: expected another fragment group")
+                line += " " + part
 
         if line.lower() == "@exit":
             stack[-1].append(Exit(line_number=line_number))
@@ -380,14 +428,6 @@ def parse_flow(path: Path) -> list[Node]:
         if assignment_match:
             name = assignment_match.group(1)
             value = assignment_match.group(2)
-
-            # Remove optional surrounding quotes.
-            if (
-                len(value) >= 2
-                and value[0] == value[-1]
-                and value[0] in {"'", '"'}
-            ):
-                value = value[1:-1]
 
             node = Assignment(
                 line_number=line_number,
@@ -421,15 +461,21 @@ def parse_flow(path: Path) -> list[Node]:
             variable = match.group(1)
             value_spec = match.group(2)
 
-            values = parse_for_values(
-                value_spec,
-                path,
-                line_number,
+            grouped = value_spec.startswith("(") and (
+                ")" in value_spec[:-1] or value_spec[1:].lstrip().startswith(("/", '"', "'"))
             )
+            if grouped:
+                try:
+                    values = split_fragment_groups(value_spec, "@for")
+                except FlowError as exc:
+                    raise FlowError(f"{path.name}:{line_number}: {exc}") from exc
+            else:
+                values = parse_for_values(value_spec, path, line_number)
 
             block = ForBlock(
                 line_number=line_number,
                 variable=variable,
+                grouped=grouped,
                 values=values,
                 body=[],
                 prefix=value_spec.strip() if value_spec.strip().startswith("@prefix") else None,
@@ -495,10 +541,25 @@ def expand_command(
 # Command execution
 # ----------------------------------------------------------------------
 
-def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
-    """Join file contents, short prompts, and text without reinterpreting them."""
+def strip_outer_quotes(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return value[1:-1]
+    return value
+
+
+def evaluate_assignment(value: str, variables: dict[str, str], target: str | None = None) -> str:
+    value = strip_outer_quotes(value)
     if value.startswith("@render"):
         return render_template(value, variables)
+    if value.startswith("@file_name"):
+        match = re.fullmatch(r"@file_name\s*\((.*)\)", value)
+        if not match or not VARIABLE_RE.fullmatch(match[1].strip()):
+            raise FlowError("expected @file_name($variable)")
+        path = replace_variables(match[1].strip(), variables)
+        stem = Path(path.replace("\\", "/")).stem
+        if not stem or stem == "..":
+            raise FlowError("@file_name requires a file path")
+        return stem
     if value.startswith("@env_effect"):
         token = value.removeprefix("@env_effect").strip()
         if not (token.startswith("(") and token.endswith(")")
@@ -509,16 +570,31 @@ def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
         if not effect:
             raise FlowError("empty environment effect")
         return re.sub(r"\bsubject\b", "architecture", effect, flags=re.I)
+    if value == "@random_color":
+        return f"#{random.randrange(1 << 24):06X}"
     if value.startswith("@random"):
         match = re.fullmatch(r"@random\s+in\s+(.*)", value)
         if not match:
             raise FlowError('expected @random in VALUES')
         source = match.group(1).strip()
+        if source.startswith("("):
+            groups = split_fragment_groups(source, "@random")
+            label, names = fragment_names(random.choice(groups), variables, "@random")
+            prompt = join_fragments(f"@join({names})", variables)
+            if target:
+                variables[target + "_name"] = label
+            return prompt
         if source.startswith("@files_in_dir"):
             return random.choice(evaluate_assignment(source, variables))
-        values = parse_for_values(source)
+        if "," in source and not source.startswith("@prefix"):
+            values = split_arguments(source, quote_at_start_only=True)
+            if not all(values):
+                raise FlowError("invalid value list")
+        else:
+            values = parse_for_values(source)
         # Resolve each item separately, preserving commas inside variable values.
-        return random.choice([replace_variables(item, variables) for item in values])
+        return random.choice([replace_variables(strip_outer_quotes(item), variables)
+                              for item in values])
     if value.startswith("@files_in_dir"):
         match = re.fullmatch(r"@files_in_dir\s*\((.*)\)", value)
         if not match:
@@ -571,12 +647,48 @@ def evaluate_assignment(value: str, variables: dict[str, str]) -> str:
     return join_fragments(value, variables)
 
 
-def split_arguments(body: str) -> list[str]:
+def split_fragment_groups(source: str, directive: str) -> list[str]:
+    groups = []
+    for group in split_arguments(source, nested=True):
+        if not (group.startswith("(") and group.endswith(")")):
+            raise FlowError(f"invalid {directive} group: {group!r}")
+        for item in split_arguments(group[1:-1], nested=True):
+            if item.startswith("@prefix"):
+                parse_prefixes(item, f"{directive}: ")
+            elif not item or "(" in item or ")" in item:
+                raise FlowError(f"invalid {directive} group: {group!r}")
+        groups.append(group[1:-1])
+    return groups
+
+
+def fragment_names(group: str, variables: dict[str, str], directive: str) -> tuple[str, str]:
+    items = split_arguments(group, nested=True)
+    label = None
+    if items[0].startswith(("'", '"')):
+        match = re.fullmatch(r'''(["'])([\w-]+)\1''', items.pop(0))
+        if not match or not items:
+            raise FlowError(f"invalid {directive} group: expected a quoted name and fragments")
+        label = match[2]
+    fragments = []
+    for item in items:
+        if item.startswith("@prefix"):
+            fragments.append("/" + random.choice(parse_for_values(item)))
+            continue
+        name = replace_variables(item.strip(), variables)
+        if not re.fullmatch(r"/?[A-Za-z0-9_-]+", name):
+            raise FlowError(f"invalid {directive} fragment: {item!r}")
+        fragments.append("/" + name.lstrip("/"))
+    return label or fragments[0][1:], ",".join(fragments)
+
+
+def split_arguments(body: str, *, nested: bool = False,
+                    quote_at_start_only: bool = False) -> list[str]:
     """Split only at unquoted commas, retaining quotes for shlex."""
     arguments = []
     current = []
     quote = None
     escaped = False
+    depth = 0
     for char in body:
         if escaped:
             current.append(char)
@@ -587,10 +699,14 @@ def split_arguments(body: str) -> list[str]:
         elif char == quote:
             current.append(char)
             quote = None
-        elif char in ('"', "'"):
+        # In free-form @random text, apostrophes in words like don't are literal.
+        elif char in ('"', "'") and (not quote_at_start_only or not "".join(current).strip()):
             current.append(char)
             quote = char
-        elif char == "," and quote is None:
+        elif nested and quote is None and char in "()":
+            depth += 1 if char == "(" else -1
+            current.append(char)
+        elif char == "," and quote is None and depth == 0:
             arguments.append("".join(current).strip())
             current = []
         else:
@@ -805,7 +921,7 @@ def execute_nodes(
 
         if isinstance(node, Assignment):
             try:
-                value = evaluate_assignment(node.value, variables)
+                value = evaluate_assignment(node.value, variables, node.name)
             except FlowError as exc:
                 raise FlowError(f"{flow_path.name}:{node.line_number}: {exc}") from exc
 
@@ -841,7 +957,13 @@ def execute_nodes(
                 loop_variables = dict(variables)
 
                 try:
-                    resolved_value = replace_variables(value, variables)
+                    if node.grouped:
+                        label, names = fragment_names(value, variables, "@for")
+                        loop_variables[node.variable + "_name"] = label
+                        resolved_value = join_fragments(f"@join({names})", variables)
+                        loop_variables[node.variable + "_index"] = str(iteration)
+                    else:
+                        resolved_value = replace_variables(value, variables)
                 except FlowError as exc:
                     raise FlowError(f"{flow_path.name}:{node.line_number}: {exc}") from exc
                 loop_variables[node.variable] = resolved_value
