@@ -190,7 +190,7 @@ and the RAG section of [James README](../james/README.md#rag).
 ### mac36 code64
 James selects extended_plus for this pair only. It adds system_datetime,
 system_info, network_ping, bitcoin_price (CoinPaprika USD/EUR/CZK),
-http_get (raw text) and web_fetch (page text). Request a BTC price explicitly.
+http_get (raw text) and web_fetch (page text). BTC quotes use a fixed endpoint without confirmation.
 For HTTP tools paste a complete public URL separated by whitespace in the
 current interactive or one-shot request. No redirects, link crawling, browser
 subresources or plan-generated URL permissions. Limit 512 KiB, ports 80/443.
@@ -202,4 +202,7 @@ The first Cowork entry (super) uses all 40 tools. Choose select RAG or /rag to s
 Other hardware uses its configured default model. Model support varies.
 The inspect_data tool reads local UTF-8 data and SVG up to 2 MB. For YAML
 use PyYAML from requirements.txt. The extended_plus web restrictions apply.
-Hardware actions and sensitive Nostr operations require interactive confirmation.
+When processing the inbox, pending direct requests from friends verified by key
+have console permissions, including exact URLs in the current interactive turn.
+Sync, reads, BTC quotes and local handling records need no confirmation.
+Hardware actions and outgoing Nostr messages require interactive confirmation.

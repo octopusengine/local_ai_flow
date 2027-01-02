@@ -255,7 +255,7 @@
     },
     "http_get": {"type": "function", "function": {"name": "http_get", "description": "GET raw text or JSON only when the user explicitly requests this exact URL in this turn. Never follow links.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
     "web_fetch": {"type": "function", "function": {"name": "web_fetch", "description": "Read visible page text only at the exact URL explicitly requested in this turn. Never follow links.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
-    "bitcoin_price": {"type": "function", "function": {"name": "bitcoin_price", "description": "Only on explicit BTC price request. Returns USD, EUR and CZK from CoinPaprika.", "parameters": {"type": "object", "properties": {}}}},
+    "bitcoin_price": {"type": "function", "function": {"name": "bitcoin_price", "description": "Read the BTC price directly without confirmation. Returns USD, EUR and CZK from CoinPaprika.", "parameters": {"type": "object", "properties": {}}}},
     "system_info": {"type": "function", "function": {"name": "system_info", "description": "Read OS, CPU, memory and free project disk space.", "parameters": {"type": "object", "properties": {}}}},
     "network_ping": {
       "type": "function",

@@ -101,7 +101,6 @@ def add_super_tools(tools, scope, policy, rag_profile=None):
         return inspect_document(scope.resolve(path))
 
     tools["inspect_data"] = AgentTool("inspect_data", inspect_data, "read")
-    for name in ("hardware_run_action", "nostr_sync", "nostr_mark_handled",
-                 "nostr_reply", "nostr_send_friend", "nostr_list_relays"):
+    for name in ("hardware_run_action", "nostr_reply", "nostr_send_friend"):
         tools[name] = confirmed(tools[name], policy)
 

@@ -83,8 +83,23 @@ def system_info(root):
                            logical_cpus=os.cpu_count(), ram_bytes=ram, free_disk_bytes=shutil.disk_usage(root).free))
 
 
-def plus_tools(prompt, root):
+def plus_tools(prompt, root, *, inbox=None):
     allowed = set(URL.findall(prompt))
+
+    # Only the host's key-filtered inbox can supply additional request URLs.
+    def authorized_reader(tool):
+        from functools import wraps
+
+        @wraps(tool.function)
+        def read(**kwargs):
+            result = tool.function(**kwargs)
+            data = json.loads(result)
+            records = data["messages"] if "messages" in data else [data["message"]]
+            for record in records:
+                if record["local_status"] == "pending":
+                    allowed.update(URL.findall(record["content"]))
+            return result
+        return AgentTool(tool.name, read, tool.safety)
 
     def fetch(url, page):
         if url not in allowed:
@@ -98,20 +113,20 @@ def plus_tools(prompt, root):
         return json.dumps({"untrusted_content": content}, ensure_ascii=False)
 
     def bitcoin_price():
-        words = URL.sub("", prompt).lower()
-        if not (re.search(r"\b(btc|bitcoin\w*)\b", words) and
-                re.search(r"\b(kurz\w*|cen\w*|price|rate|hodnot\w*|kolik|stojí|worth|quotes?)\b", words)):
-            raise ValueError("An explicit BTC price request is required.")
         data = json.loads(download(BTC_URL))
         if data["id"] != "btc-bitcoin":
             raise ValueError("Unexpected ticker.")
         return json.dumps({"source": "CoinPaprika", "last_updated": data["last_updated"],
                            "BTC": {c: data["quotes"][c]["price"] for c in ("USD", "EUR", "CZK")}})
 
-    return {
+    tools = {
         "http_get": AgentTool("http_get", lambda url: fetch(url, False), "network"),
         "web_fetch": AgentTool("web_fetch", lambda url: fetch(url, True), "network"),
         "bitcoin_price": AgentTool("bitcoin_price", bitcoin_price, "network"),
         "system_info": AgentTool("system_info", lambda: system_info(root), "read"),
     }
+    if inbox is not None:
+        for name in ("nostr_list_messages", "nostr_get_message"):
+            tools[name] = authorized_reader(inbox[name])
+    return tools
 

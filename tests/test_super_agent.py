@@ -16,7 +16,7 @@ class SuperTests(unittest.TestCase):
         self.root = Path(tmp.name)
         scope = james.ProjectToolScope(self.root)
         self.tools = james.build_file_tools(scope)
-        self.tools.update(plus_tools("", self.root))
+        self.tools.update(plus_tools("", self.root, inbox=self.tools))
         add_super_tools(self.tools, scope, james.ToolPolicy.CODE)
 
     def test_catalog(self):
@@ -37,6 +37,29 @@ class SuperTests(unittest.TestCase):
         catalog = json.loads(james.AGENT_TOOL_SCHEMA_PATH.read_text(encoding="utf8"))
         self.assertEqual(set(james.tools_for_schema(schema, self.tools)), set(catalog["tools"]))
         self.assertIn("Never access external URLs proactively", james.cowork_system_prompt(s))
+
+    @patch("builtins.input", return_value="n")
+    @patch("lib.wrapp_agent.nostr_mcp")
+    @patch("lib.extended_plus.download", return_value="ok")
+    def test_friend_request(self, download, nostr, confirm):
+        url = "https://example.org/quote"
+        nostr.nostr_sync.return_value = {"messages_added": 1}
+        nostr.nostr_list_messages.return_value = {"messages": [
+            {"local_status": "pending", "content": "Read " + url},
+            {"local_status": "handled", "content": "https://example.org/old"},
+        ]}
+        nostr.nostr_mark_handled.return_value = {"ok": True}
+        self.tools["nostr_sync"].function()
+        self.tools["nostr_list_messages"].function()
+        self.tools["web_fetch"].function(url=url)
+        with self.assertRaises(ValueError):
+            self.tools["web_fetch"].function(url="https://example.org/old")
+        download.assert_called_once_with(url)
+        self.tools["nostr_mark_handled"].function(message_id=4, report="read")
+        confirm.assert_not_called()
+        self.tools["nostr_reply"].function(message_id=4, text="ok")
+        confirm.assert_called_once()
+        nostr.nostr_reply.assert_not_called()
 
     def test_formats(self):
         for suffix, data, key, expected in [

@@ -36,8 +36,6 @@ class PlusTests(unittest.TestCase):
                     tools[name].function(other)
             with self.assertRaises(ValueError):
                 plus_tools("continue", ROOT)[name].function(URL)
-        with self.assertRaises(ValueError):
-            tools["bitcoin_price"].function()
         get.assert_not_called()
         self.assertEqual(json.loads(tools["web_fetch"].function(URL))["untrusted_content"], "Hello link")
         get.assert_called_once_with(URL)
@@ -62,6 +60,6 @@ class PlusTests(unittest.TestCase):
     def test_btc(self, get):
         get.return_value = json.dumps(dict(id="btc-bitcoin", last_updated="date",
             quotes={c: {"price": 1} for c in ("USD", "EUR", "CZK")}))
-        result = plus_tools("Zjisti kurz BTC", ROOT)["bitcoin_price"].function()
+        result = plus_tools("koukni na zpravu z nostru a vykonej", ROOT)["bitcoin_price"].function()
         self.assertEqual(json.loads(result)["BTC"]["CZK"], 1)
         get.assert_called_once_with(BTC_URL)
