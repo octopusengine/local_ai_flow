@@ -2436,20 +2436,41 @@ def run_cowork_prompt(
         session_info_provider=session_info_provider,
         max_tool_output_characters=session.max_tool_output_characters,
     )
+    selected_requests = None
+    if schema_profile == "super" and task is None and allowed_tool_names is None:
+        from lib.nostr_turn import execution_mode, prepare_execution
+        mode = execution_mode(prompt)
+        if mode:
+            selected_requests = prepare_execution(available_tools, mode, effective_policy)
+    replay = bool(selected_requests and selected_requests[0].get("execution_requested"))
     if schema_profile in {"extended_plus", "super"}:
         from lib.extended_plus import plus_tools
         # Generated plan prompts must never grant URL access.
+        request_text = prompt if task is None else ""
+        if selected_requests:
+            request_text += "\n" + "\n".join(item["content"] for item in selected_requests)
         available_tools.update(plus_tools(
-            prompt if task is None else "", scope.root,
+            request_text, scope.root,
             inbox=available_tools if schema_profile == "super" and task is None else None,
         ))
     if schema_profile == "super":
         from lib.super_tools import add_super_tools
         add_super_tools(available_tools, scope, effective_policy, session.rag_profile,
+                        replay=replay,
                         database=main_database_file(config),
                         allowed=allowed_tool_names, language=config.get("language", "cz"),
                         host=lambda key, value: super_host_shortcut(config, session, messages, key, value))
     tool_schema = load_tool_schema(AGENT_TOOL_SCHEMA_PATH, schema_profile)
+    if replay:
+        descriptions = {
+            "nostr_list_messages": "Return the single verified request already selected by the host for this execution.",
+            "nostr_mark_handled": "Record this execution's new outcome even if an earlier run handled the same ID.",
+            "nostr_reply": "After marking this execution, send one newly confirmed reply to the selected ID. Prior replies belong to earlier runs.",
+        }
+        for spec in tool_schema:
+            function = spec["function"]
+            if function["name"] in descriptions:
+                function["description"] = descriptions[function["name"]]
     if allowed_tool_names is not None:
         tool_schema = [
             tool
@@ -2478,7 +2499,15 @@ def run_cowork_prompt(
     if session_info_requested(prompt):
         messages.append({"role": "system", "content": session_info_context(session_info_provider())})
     user_input = prompt
-    if schema_profile == "super" and task is None:
+    if selected_requests:
+        user_input = (
+            "The host already synchronized Nostr and selected the following verified direct requests. "
+            "Execute each selected request once NOW. Earlier handling, identical content and earlier replies "
+            "do not satisfy this new request. Do not sync or search again. Get fresh data. "
+            "Record the new outcome via nostr_mark_handled, then use nostr_reply if requested. "
+            "Respect host confirmations. Do not retry a declined send.\n"
+            + json.dumps(selected_requests, ensure_ascii=False))
+    elif schema_profile == "super" and task is None:
         user_input = super_turn_input(prompt, session, tools, config.get("language", "cz"))
     messages.append({"role": "user", "content": user_input})
     system_instruction = "\n\n".join(
@@ -2576,7 +2605,7 @@ def super_console_command(config, session, messages, prompt):
     value = tokens[1].strip() if len(tokens) == 2 else ""
     if key == "/hlp" or (key == "/help" and not value):
         print("/cmd [filter]  /skills  /skill NAME|off|reload  $NAME request\n"
-              "/docs [source]  /help TOPIC  /faq [topic]  /db ID\n"
+              "/docs [source]  /help TOPIC  /faq [topic]  /db ID  /nostr last\n"
               "/rag [wiki|off]  /mod [model]  /proj [folder]  /clr  /bye\n"
               "/task [file.json|off]  /bot [name|off]  /debug [on|off]  /tool --option")
     elif key == "/db":

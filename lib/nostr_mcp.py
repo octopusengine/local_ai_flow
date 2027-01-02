@@ -438,22 +438,46 @@ def nostr_sync(timeout_seconds: float = 30.0) -> dict[str, object]:
     return _receive(timeout_seconds, sync_history=True)
 
 
-def nostr_mark_handled(message_id: int, report: str) -> dict[str, object]:
+def latest_request():
+    """Host-only selection for one explicit run. Never expose the event token to the model."""
+    policy = _policy()
+    _require_enabled(policy)
+    args = _args(policy)
+    own = cli_nostr.friend_public_key(args.user_profile.pub_key).hex()
+    names = _friend_nicknames(args)
+    row = message_db.latest_inbound(args.db, own, set(names))
+    if row is None:
+        return None
+    return _message_record(row, names), row["event_id"]
+
+
+def _execution_row(args, message_id, selected_event):
+    row = message_db.get_message(args.db, message_id)
+    if row is not None:
+        if selected_event is None:
+            if _current_authorized_row(row, args, {}):
+                return row
+        elif row["event_id"] == selected_event and _authorized_row(row, args):
+            own = cli_nostr.friend_public_key(args.user_profile.pub_key).hex()
+            if row["recipient_pubkey"].lower() == own.lower():
+                return row
+    raise NostrMcpError("Message is not available to the Nostr agent.")
+
+
+def nostr_mark_handled(message_id: int, report: str, *, selected_event=None) -> dict[str, object]:
     """Record a non-empty handling report before any agent reply is permitted."""
     policy = _policy()
     _require_enabled(policy)
     args = _args(policy)
     try:
-        row = message_db.get_message(args.db, message_id)
-        if row is None or not _current_authorized_row(row, args, {}):
-            raise NostrMcpError("Message is not available to the Nostr agent.")
+        _execution_row(args, message_id, selected_event)
         message_db.mark_message_handled(args.db, message_id, report)
     except (OSError, ValueError, message_db.NostrMessageDatabaseError) as error:
         raise NostrMcpError(str(error)) from error
     return {"ok": True, "message_id": message_id, "status": "handled"}
 
 
-def nostr_reply(message_id: int, text: str) -> dict[str, object]:
+def nostr_reply(message_id: int, text: str, *, selected_event=None) -> dict[str, object]:
     """Send one recorded reply to an authorized, already handled inbound message."""
     policy = _policy()
     _require_enabled(policy)
@@ -464,12 +488,10 @@ def nostr_reply(message_id: int, text: str) -> dict[str, object]:
     args = _args(policy)
     with _WRITE_LOCK:
         try:
-            row = message_db.get_message(args.db, message_id)
-            if row is None or not _current_authorized_row(row, args, {}):
-                raise NostrMcpError("Message is not available to the Nostr agent.")
+            row = _execution_row(args, message_id, selected_event)
             if not row["handled_at"]:
                 raise NostrMcpError("Message must first be marked handled.")
-            if row["replied_at"]:
+            if row["replied_at"] and selected_event is None:
                 raise NostrMcpError("Message already has a recorded reply.")
             relay_urls = cli_nostr.select_live_relays(args, cli_nostr.message_relay_limit(args))
             if not relay_urls:
@@ -478,7 +500,9 @@ def nostr_reply(message_id: int, text: str) -> dict[str, object]:
             if not secret:
                 raise NostrMcpError("The selected profile private key is not configured.")
             result = nostr_runner.send_nip17_message(cli_nostr.normalize_private_key(secret), str(row["sender_pubkey"]), text, relay_urls, timeout=args.timeout)
-            message_db.record_message_reply(args.db, message_id, event_id=result.recipient_event_id, status=result.delivery_status, content=text)
+            # Preserve the original reply link. Each subsequent send has its own outbound row.
+            if not row["replied_at"]:
+                message_db.record_message_reply(args.db, message_id, event_id=result.recipient_event_id, status=result.delivery_status, content=text)
             message_db.record_message(args.db, direction="sent", relay=", ".join(result.confirmed_relays or relay_urls), event_id=result.recipient_event_id, rumor_id=result.rumor_id, rumor_created_at=result.rumor_created_at, sender_pubkey=result.sender_pubkey, recipient_pubkey=result.recipient_pubkey, friend_name=str(row["friend_name"] or ""), content=text, delivery_status=result.delivery_status)
         except (OSError, ValueError, message_db.NostrMessageDatabaseError, cli_nostr.CliNostrError, nostr_runner.NostrRunnerError) as error:
             raise NostrMcpError(str(error)) from error

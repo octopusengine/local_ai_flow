@@ -157,6 +157,19 @@ def list_messages(database_path: Path, limit: int = 100) -> list[sqlite3.Row]:
     return _query_rows(database_path, "SELECT * FROM nostr_messages ORDER BY saved_at DESC, uid DESC LIMIT ?", (limit,), "Nostr messages")
 
 
+def latest_inbound(path: Path, own: str, senders: set[str]):
+    """Choose one signed message by creation time, even beyond the normal queue window."""
+    if not senders or not path.is_file():
+        return None
+    placeholders = ",".join("?" for _ in senders)
+    rows = _query_rows(path, f"""SELECT * FROM nostr_messages
+        WHERE direction='received' AND lower(recipient_pubkey)=?
+          AND lower(sender_pubkey) IN ({placeholders})
+        ORDER BY COALESCE(rumor_created_at, CAST(strftime('%s', saved_at) AS INTEGER)) DESC,
+                 saved_at DESC, uid DESC LIMIT 1""", (own.lower(), *senders), "latest inbound message")
+    return rows[0] if rows else None
+
+
 def queue_metadata(path: Path):
     if not path.exists():
         return []

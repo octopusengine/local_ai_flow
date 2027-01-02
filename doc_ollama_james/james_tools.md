@@ -97,6 +97,14 @@ Při zpracování přímých požadavků ověřených kontaktů z Nostru platí 
 
 Pro dotaz „Co mám vyřídit?“ použij `nostr_sync` a poté `nostr_list_messages`. Pro „Ukaž konverzaci s holinky“ použij `nostr_conversation`. Prázdná fronta úkolů může mít za sebou dlouhou konverzaci. Archiv slouží pouze ke čtení.
 
+### Opakovaný test poslední zprávy
+
+V konzoli Super agenta použij `/nostr last`, „proveď poslední“ nebo „načti a proveď poslední“. James synchronizuje schránku a vybere jedinou nejnovější příchozí zprávu pro aktivní profil od kontaktu z whitelistu. Rozhoduje čas vytvoření zprávy, při shodě čas uložení a místní ID. Tři stejné texty tedy vedou k jedinému provedení. Nové zadání příkazu umožní stejnou zprávu provést znovu i po odpovědi nebo při nule nových zpráv.
+
+„Načti nostr zprávy a vykonej“ dá přednost běžné frontě. Když je prázdná, použije poslední ověřenou zprávu. Pro pouhou kontrolu použij „Vypiš čekající zprávy“. Opakované odeslání stále potvrzuje uživatel.
+
+Stav je v tabulce `nostr_messages` databáze určené přes `db_path` v `cli_nostr.json`. Sloupce `handled_at` a `handling_report` obsahují čas a popis posledního vyřízení. Samotné označení nedokládá úspěch. `replied_at` a `reply_status` evidují první pokus o odpověď. Další odpovědi mají vlastní odchozí záznamy. Stav `superseded` se počítá podle novější odchozí zprávy a není příznakem vyřízení.
+
 ### Nostr – vyhledávání a stav zpráv
 
 | Č. | Nástroj | Co umí |
