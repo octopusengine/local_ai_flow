@@ -1,6 +1,24 @@
 {
   "version": 1,
   "agents": {
+    "super": {
+      "log": true,
+      "label": "Super agent 27",
+      "max_steps": 128,
+      "system_prompt_files": [
+        "super.md"
+      ],
+      "description": "General assistant for writing, data analysis, design, HTML, CSS, JS, SVG, Python, automation, hardware and Nostr.",
+      "model": "muse-glimmer-1.5:30b",
+      "think": "high",
+      "options": {
+        "num_ctx": 262144,
+        "num_predict": 32768,
+        "temperature": 0.3,
+        "repeat_penalty": 1.05
+      },
+      "tools": "super"
+    },
     "light": {
       "log": true,
       "label": "Light AGENT session",

@@ -1,4 +1,5 @@
 requests
+PyYAML>=6,<7
 # Camera and image processing helpers.
 opencv-python
 # Vector search and PDF ingestion for RAG workflows.

@@ -2876,7 +2876,7 @@ class JamesCoworkTests(unittest.TestCase):
         self.assertIn("test-model", rendered)
         self.assertIn("off (test mode)", rendered)
 
-    def test_cowork_menu_opens_code_with_a_fresh_session(self) -> None:
+    def test_cowork_menu_opens_super_with_a_fresh_session(self) -> None:
         config = james.load_james_config()
         with TemporaryDirectory() as temporary_directory:
             project_directory = Path(temporary_directory)
@@ -2892,10 +2892,11 @@ class JamesCoworkTests(unittest.TestCase):
         session = code_menu.call_args.args[1]
         profiles = james.load_cowork_agents_config()
         self.assertEqual(session.project_directory, project_directory)
-        self.assertEqual(session.agent_id, "light")
+        self.assertEqual(session.agent_id, "super")
+        self.assertEqual(session.agent_label, "Super agent 27")
         self.assertEqual(session.model, james.hardware_default_model(
-            config, agent_id="light", fallback=profiles["light"].model))
-        self.assertEqual(session.tool_schema_profile, "light")
+            config, agent_id="super", fallback=profiles["super"].model))
+        self.assertEqual(session.tool_schema_profile, "super")
         self.assertFalse(session.run_confirm)
         self.assertTrue(session.db_enabled)
         self.assertEqual(session.db_selector, "agent")
@@ -2903,7 +2904,7 @@ class JamesCoworkTests(unittest.TestCase):
     def test_cowork_agent_catalog_declares_light_code_hardware_and_nostr(self) -> None:
         profiles = james.load_cowork_agents_config()
 
-        self.assertEqual(tuple(profiles), ("light", "code", "code32", "code64", "code_muse", "hardware", "artist", "image_prompter", "musician", "nostr"))
+        self.assertEqual(tuple(profiles), ("super", "light", "code", "code32", "code64", "code_muse", "hardware", "artist", "image_prompter", "musician", "nostr"))
         self.assertEqual(profiles["light"].tool_schema_profile, "light")
         self.assertEqual(profiles["code"].tool_schema_profile, "extended")
         self.assertEqual(profiles["hardware"].tool_schema_profile, "hardware")
@@ -3166,7 +3167,11 @@ class JamesCoworkTests(unittest.TestCase):
                         self.assertEqual(actual.count("## Choosing tools"), 1)
                         self.assertEqual(session.agent_options, profile.agent_options)
                     else:
-                        self.assertEqual(actual, base)
+                        if session.tool_schema_profile in {"super", "extended_plus"}:
+                            self.assertTrue(actual.startswith(base))
+                            self.assertIn("Never access external URLs proactively", actual)
+                        else:
+                            self.assertEqual(actual, base)
 
     def test_all_profiles_reach_one_shot_and_interactive_sessions(self) -> None:
         config = james.load_james_config()
@@ -3184,7 +3189,13 @@ class JamesCoworkTests(unittest.TestCase):
                           patch("builtins.input", side_effect=inputs),
                           redirect_stdout(StringIO())):
                         entry(config, session)
-                    self.assertEqual(run_prompt.call_args.args[2][0], {"role": "system", "content": expected})
+                    message = run_prompt.call_args.args[2][0]
+                    self.assertEqual(message["role"], "system")
+                    if session.tool_schema_profile in {"super", "extended_plus"}:
+                        self.assertTrue(message["content"].startswith(expected + "\n"))
+                        self.assertIn("Never access external URLs proactively", message["content"])
+                    else:
+                        self.assertEqual(message["content"], expected)
                     self.assertIs(run_prompt.call_args.args[1], session)
 
 

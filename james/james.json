@@ -35,6 +35,7 @@
         "light": "qwen3.5:latest",
         "code": "gpt-oss:latest",
         "code32": "qwen3.8:27b-mlx",
+        "super": "muse-glimmer-1.5:30b",
         "code64": "inkling-2-mini:26b-a5b-nvfp4",
         "code_muse": "muse-glimmer-1.5:30b",
         "hardware": "qwen3.5:latest",

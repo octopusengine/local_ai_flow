@@ -1,0 +1,42 @@
+{
+  "stage": "check",
+  "host": "Windows-10-10.0.22631-SP0",
+  "requests": [],
+  "runs": [],
+  "status": "check_only",
+  "model": "muse-glimmer-1.5:30b",
+  "options": {
+    "seed": 42,
+    "num_predict": 32768,
+    "num_ctx": 262144,
+    "temperature": 0.3,
+    "repeat_penalty": 1.05
+  },
+  "think": "high",
+  "tools": 40,
+  "expected_csv": {
+    "format": "csv",
+    "bytes": 60,
+    "lines": 11,
+    "delimiter": ";",
+    "columns": 2,
+    "header": [
+      "id",
+      "value"
+    ],
+    "rows_after_header": 10,
+    "inconsistent_rows": 2
+  },
+  "evidence": [
+    [
+      "btc_cz/mb_pdf260301.txt",
+      122
+    ],
+    [
+      "btc_cz/mb_pdf260301.txt",
+      123
+    ]
+  ],
+  "wiki": "btc_cz",
+  "max_steps": 128
+}

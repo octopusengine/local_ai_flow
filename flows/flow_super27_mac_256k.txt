@@ -1,0 +1,2 @@
+# Muse 256K + James Cowork + btc_cz
+python3 -B run_super27_test.py --full
