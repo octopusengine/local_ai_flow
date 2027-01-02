@@ -540,17 +540,30 @@ def ingest(
         # Build and validate independently. SQLite backup publishes the complete
         # database in a destination transaction, preserving it on build failure.
         with tempfile.TemporaryDirectory(prefix="rag-rebuild-") as directory:
+            failures: list[str] = []
+
+            def report_web(source: WebSource, message: str) -> None:
+                if message.startswith("failed:"):
+                    failures.append(f"{source.name} ({source.url}) {message}")
+                if on_web_result is not None:
+                    on_web_result(source, message)
+
             staged = open_database(Path(directory) / "index.db")
             try:
                 result = ingest(
                     staged, source_root, source_group, embedding_model, embed,
                     chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                     on_embedding_start=on_embedding_start, on_local_result=on_local_result,
-                    web_src_file=web_src_file, on_web_fetch=on_web_fetch, on_web_result=on_web_result,
+                    web_src_file=web_src_file, on_web_fetch=on_web_fetch, on_web_result=report_web,
                 )
                 problems = verify(staged)
                 if result["web_failed"] or problems:
-                    raise VectorError(f"Rebuild not published: web failures={result['web_failed']}; {problems}")
+                    details = failures + [f"Index verification: {item}" for item in problems]
+                    raise VectorError(
+                        f"Rebuild not published: {source_group}, web failures={result['web_failed']}. "
+                        "No new index installed. Any previous index was preserved.\n"
+                        + "\n".join(details)
+                    )
                 staged.backup(connection)
                 return result
             finally:

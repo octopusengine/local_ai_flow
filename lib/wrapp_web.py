@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 from html.parser import HTMLParser
-from urllib.error import URLError
+from socket import gaierror
+from ssl import SSLError, SSLCertVerificationError
+from time import monotonic
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -59,12 +62,31 @@ def fetch_url_text(
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise WebFetchError("URL must use http or https and include a host.")
     request = Request(url, headers={"User-Agent": user_agent})
+    started = monotonic()
+    stage = "opening URL / waiting for response headers"
     try:
         with urlopen(request, timeout=timeout_seconds) as response:
+            stage = "reading response body"
             charset = response.headers.get_content_charset() or "utf-8"
             body = response.read(max_bytes + 1)
     except (OSError, URLError) as error:
-        raise WebFetchError(str(error)) from error
+        cause = error.reason if isinstance(error, URLError) else error
+        if isinstance(error, HTTPError):
+            kind = f"HTTP {error.code}"
+        elif isinstance(cause, TimeoutError) or str(cause).strip().lower() == "timed out":
+            kind = "timeout"
+        elif isinstance(cause, gaierror):
+            kind = "DNS lookup failed"
+        elif isinstance(cause, SSLCertVerificationError):
+            kind = "TLS certificate verification failed"
+        elif isinstance(cause, SSLError):
+            kind = "TLS error"
+        else:
+            kind = type(cause).__name__
+        raise WebFetchError(
+            f"{kind} while {stage} (host={parsed.hostname}, elapsed={monotonic()-started:.2f}s, "
+            f"socket timeout={timeout_seconds}s): {cause}"
+        ) from error
     if len(body) > max_bytes:
         raise WebFetchError(f"response exceeds the {max_bytes:,}-byte limit")
     return body.decode(charset, errors="replace")
