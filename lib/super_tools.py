@@ -105,26 +105,6 @@ def inspect_document(file: Path):
     return json.dumps(info, ensure_ascii=False)
 
 
-def confirmed(tool, policy, *, once=False):
-    attempted = False
-
-    @wraps(tool.function)
-    def invoke(**kwargs):
-        nonlocal attempted
-        if policy is ToolPolicy.OBSERVE:
-            return "Action unavailable in observe mode."
-        if once and attempted:
-            return "Reply already attempted in this turn. Do not retry."
-        attempted = True
-        args = json.dumps(kwargs, ensure_ascii=True)
-        try:
-            accepted = input(f"Allow {tool.name} {args}? [y/N] ").strip().lower() == "y"
-        except (EOFError, KeyboardInterrupt):
-            accepted = False
-        return tool.function(**kwargs) if accepted else "Action declined. Do not retry."
-    return AgentTool(tool.name, invoke, tool.safety)
-
-
 def read_task_record(database, id: int):
     """Fetch one public projection of the configured task archive in read-only mode."""
     if type(id) is not int or not 1 <= id <= 2**63 - 1:
@@ -144,7 +124,7 @@ def read_task_record(database, id: int):
 
 
 def add_super_tools(tools, scope, policy, rag_profile=None, *, allowed=None, language="cz", host=None,
-                    database=None, replay=False):
+                    database=None):
     from . import wrapp_docs, wrapp_skills, wrapp_shortcuts
 
     def available():
@@ -240,6 +220,4 @@ def add_super_tools(tools, scope, policy, rag_profile=None, *, allowed=None, lan
     register_info(nostr_mcp.nostr_conversation)
     register_info(nostr_mcp.nostr_diagnostics, "network")
     register_info(nostr_mcp.nostr_inbox_check, "network")
-    for name in ("hardware_run_action", "nostr_reply", "nostr_send_friend"):
-        tools[name] = confirmed(tools[name], policy, once=replay and name == "nostr_reply")
 

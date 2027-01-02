@@ -40,11 +40,11 @@ class LastRequestTests(unittest.TestCase):
         self.addCleanup(p.stop)
         return p.start()
 
-    def save(self, event, stamp, sender="friend", recipient="own"):
+    def save(self, event, stamp, sender="friend", recipient="own", content="Pošli mi kurz BTC"):
         return mcp.message_db.record_message(
             self.db, direction="sent" if sender == "own" else "received", relay="relay", event_id=event,
             rumor_id=event, rumor_created_at=stamp, sender_pubkey=sender, recipient_pubkey=recipient,
-            content="Pošli mi kurz BTC", delivery_status="ok")
+            content=content, delivery_status="ok")
 
     def test_commands(self):
         for text in ("proveď poslední", "nacti a proved posledni", "načti nostr a vykonej poslední", "/nostr last"):
@@ -69,25 +69,52 @@ class LastRequestTests(unittest.TestCase):
         self.assertFalse(mcp.nostr_list_messages()["messages"])
         with self.assertRaises(mcp.NostrMcpError):
             mcp.nostr_reply(last, "not allowed")
-        for mode, accept in (("pending_first", "n"), ("last", "y")):
+        for mode in ("pending_first", "last"):
             tools = james.build_file_tools(self.scope)
             rows = prepare_execution(tools, mode, james.ToolPolicy.CODE)
             self.assertEqual([r["id"] for r in rows], [last])
-            add_super_tools(tools, self.scope, james.ToolPolicy.CODE, replay=True)
+            add_super_tools(tools, self.scope, james.ToolPolicy.CODE)
             mark = tools["nostr_mark_handled"].function
             with self.assertRaises(ValueError):
                 mark(message_id=first, report="invalid")
             mark(message_id=last, report="new")
-            with patch("builtins.input", return_value=accept) as confirm:
+            with patch("builtins.input", side_effect=AssertionError("Unexpected approval")):
                 reply = tools["nostr_reply"].function
                 reply(message_id=last, text="new")
                 self.assertIn("already attempted", reply(message_id=last, text="duplicate"))
-                confirm.assert_called_once()
-        self.send.assert_called_once()
+        self.assertEqual(self.send.call_count, 2)
         self.assertEqual(self.sync.call_count, 2)
         row = mcp.message_db.get_message(self.db, last)
         self.assertEqual(row["handling_report"], "new")
         self.assertEqual(row["reply_event_id"], "original")
+
+    @patch("builtins.input", side_effect=AssertionError("Unexpected approval"))
+    def test_autonomous_friend_send(self, _input):
+        tools = james.build_file_tools(self.scope)
+        add_super_tools(tools, self.scope, james.ToolPolicy.CODE)
+        send = tools["nostr_send_friend"].function
+        self.assertTrue(json.loads(send(friend_name="holinky", text="test"))["ok"])
+        self.assertEqual(self.send.call_args.args[1:3], ("friend", "test"))
+        self.friends.clear()
+        with self.assertRaises(mcp.NostrMcpError):
+            send(friend_name="holinky", text="test")
+        self.send.assert_called_once()
+
+    @patch("builtins.input", side_effect=AssertionError("Unexpected approval"))
+    def test_revocation_after_mark_and_observe(self, _input):
+        uid = self.save("test", 1)
+        tools = james.build_file_tools(self.scope)
+        prepare_execution(tools, "last", james.ToolPolicy.CODE)
+        add_super_tools(tools, self.scope, james.ToolPolicy.CODE)
+        tools["nostr_mark_handled"].function(message_id=uid, report="ok")
+        self.friends.clear()
+        with self.assertRaises(mcp.NostrMcpError):
+            tools["nostr_reply"].function(message_id=uid, text="test")
+        tools = james.build_file_tools(self.scope, james.ToolPolicy.OBSERVE)
+        add_super_tools(tools, self.scope, james.ToolPolicy.OBSERVE)
+        self.assertIn("observe", tools["nostr_reply"].function(message_id=uid, text="test"))
+        self.assertIn("observe", tools["nostr_send_friend"].function(friend_name="holinky", text="test"))
+        self.send.assert_not_called()
 
     def test_pending_and_revocation(self):
         uid = self.save("test", 1)
@@ -99,6 +126,39 @@ class LastRequestTests(unittest.TestCase):
         with self.assertRaises(mcp.NostrMcpError):
             tools["nostr_mark_handled"].function(message_id=uid, report="refused")
         self.assertIsNone(mcp.latest_request())
+
+    @patch("builtins.input", side_effect=AssertionError("Unexpected console prompt"))
+    @patch("lib.hw_mcp.device_runner.run_device_tool")
+    def test_remote_led_turn(self, ble, _input):
+        uid = self.save("led", 1, content="Rozsviť LED")
+        ble.return_value = SimpleNamespace(ok=True, device_id="test-led", tool_id="led-on",
+            description="LED on", connected=True, authentication_sent=True, sent=(),
+            notifications=(), duration_ms=10, diagnostics=(), error=None)
+        session = james.CoworkSession(self.root, agent_id="super", tool_schema_profile="super",
+                                      db_enabled=False, log_enabled=False, max_steps=5)
+        history = [{"role": "system", "content": james.cowork_system_prompt(session)}]
+        def model(messages):
+            last = messages[-1]
+            if last["role"] == "user":
+                self.assertIn("Rozsviť LED", last["content"])
+                tool, args = "hardware_run_action", dict(device_id="test-led", action_id="led-on")
+            else:
+                self.assertTrue(json.loads(last["content"])["ok"])
+                if last["tool_name"] == "hardware_run_action":
+                    tool, args = "nostr_mark_handled", dict(message_id=uid, report="LED on sent")
+                elif last["tool_name"] == "nostr_mark_handled":
+                    tool, args = "nostr_reply", dict(message_id=uid, text="LED on sent")
+                else:
+                    return {"message": {"role": "assistant", "content": "OK"}}
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": tool, "arguments": args}}]}}
+        with patch.object(james.AgentEngine, "_call_ollama", side_effect=model), patch("builtins.print"):
+            james.run_cowork_prompt(james.load_james_config(), session, history, "načti nostr a poslední zprávu vykonej")
+        ble.assert_awaited_once()
+        self.assertEqual(ble.call_args.args[2:4], ("test-led", "led-on"))
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.args[1:3], ("friend", "LED on sent"))
+        self.assertTrue(mcp.message_db.get_message(self.db, uid)["replied_at"])
 
     def test_interactive_turn(self):
         uid = self.save("test", 1)

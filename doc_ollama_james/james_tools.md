@@ -2,7 +2,7 @@
 
 Přehled obsahuje **61 dostupných nástrojů**. Čísla slouží k orientaci v dokumentu. Přesné názvy a parametry určuje profil `super` v [katalogu nástrojů](../assistant/tools/tool_schema.json).
 
-Při zpracování přímých požadavků ověřených kontaktů z Nostru platí stejné možnosti a omezení jako v konzoli. Odeslání zprávy a ovládání zařízení vyžadují potvrzení v konzoli.
+Ověřený kontakt z `friends.json` může používat Nostr jako vzdálenou konzoli. Super agent provádí povolené akce zařízení a posílá zprávy ověřeným kontaktům bez dotazu v terminálu. Platí to pro všechny kontakty na whitelistu. Režim `observe` tyto akce dál blokuje.
 
 ## Dostupné nástroje
 
@@ -69,7 +69,7 @@ Při zpracování přímých požadavků ověřených kontaktů z Nostru platí 
 | Č. | Nástroj | Co umí |
 |---:|---|---|
 | 29 | `hardware_list_devices` | Vypíše nakonfigurovaná zařízení a jejich povolené akce. |
-| 30 | `hardware_run_action` | Po potvrzení provede jednu povolenou akci na vybraném zařízení. |
+| 30 | `hardware_run_action` | Bez potvrzení provede jednu akci s `agent_allowed: true` na vybraném zařízení. |
 
 ### Nostr – účet a diagnostika
 
@@ -92,8 +92,14 @@ Při zpracování přímých požadavků ověřených kontaktů z Nostru platí 
 | 40 | `nostr_get_message` | Načte jednu oprávněnou příchozí zprávu podle místního ID včetně stavu vyřízení. |
 | 41 | `nostr_conversation` | Zobrazí posledních 1 až 20 zpráv oběma směry s vybraným kontaktem. Výchozí počet je 10. |
 | 42 | `nostr_mark_handled` | Uloží výsledek zpracování zprávy a označí ji jako vyřízenou. |
-| 43 | `nostr_reply` | Po potvrzení odešle jednu odpověď na již vyřízenou zprávu. |
-| 44 | `nostr_send_friend` | Po potvrzení odešle novou soukromou zprávu jmenovanému kontaktu. |
+| 43 | `nostr_reply` | Bez potvrzení odešle výsledek vyřízené zprávy jejímu ověřenému odesílateli. |
+| 44 | `nostr_send_friend` | Bez potvrzení odešle vyžádanou novou soukromou zprávu jmenovanému kontaktu z whitelistu. |
+
+### Vzdálená konzole přes Nostr
+
+Z ověřeného účtu pošli například „Rozsviť LED na test-led“. Při zpracování zprávy má agent spustit `led-on`, uložit výsledek přes `nostr_mark_handled` a jednou odpovědět přes `nostr_reply`. Pokud odpověď nechceš, přidej „neodpovídej“. Pro zhasnutí použij `led-off`. Akce `led-toggle` je v [devices.json](../devices.json) povolená pouze pro ruční použití.
+
+V konzoli vyvoláš zpracování poslední zprávy přes `/nostr last`. Každé opakování příkazu může znovu provést fyzickou akci a odeslat odpověď. Automatické provedení po načtení zprávy neznamená nepřetržité sledování schránky.
 
 Pro dotaz „Co mám vyřídit?“ použij `nostr_sync` a poté `nostr_list_messages`. Pro „Ukaž konverzaci s holinky“ použij `nostr_conversation`. Prázdná fronta úkolů může mít za sebou dlouhou konverzaci. Archiv slouží pouze ke čtení.
 
@@ -101,7 +107,7 @@ Pro dotaz „Co mám vyřídit?“ použij `nostr_sync` a poté `nostr_list_mess
 
 V konzoli Super agenta použij `/nostr last`, „proveď poslední“ nebo „načti a proveď poslední“. James synchronizuje schránku a vybere jedinou nejnovější příchozí zprávu pro aktivní profil od kontaktu z whitelistu. Rozhoduje čas vytvoření zprávy, při shodě čas uložení a místní ID. Tři stejné texty tedy vedou k jedinému provedení. Nové zadání příkazu umožní stejnou zprávu provést znovu i po odpovědi nebo při nule nových zpráv.
 
-„Načti nostr zprávy a vykonej“ dá přednost běžné frontě. Když je prázdná, použije poslední ověřenou zprávu. Pro pouhou kontrolu použij „Vypiš čekající zprávy“. Opakované odeslání stále potvrzuje uživatel.
+„Načti nostr zprávy a vykonej“ dá přednost běžné frontě. Když je prázdná, použije poslední ověřenou zprávu. Pro pouhou kontrolu použij „Vypiš čekající zprávy“.
 
 Stav je v tabulce `nostr_messages` databáze určené přes `db_path` v `cli_nostr.json`. Sloupce `handled_at` a `handling_report` obsahují čas a popis posledního vyřízení. Samotné označení nedokládá úspěch. `replied_at` a `reply_status` evidují první pokus o odpověď. Další odpovědi mají vlastní odchozí záznamy. Stav `superseded` se počítá podle novější odchozí zprávy a není příznakem vyřízení.
 
@@ -149,7 +155,7 @@ Stav je v tabulce `nostr_messages` databáze určené přes `db_path` v `cli_nos
 
 V konzoli Super agenta zadej například `/db 1254`. James rovnou vypíše záznam a ponechá ho v kontextu pro další otázku, například „Shrň tu odpověď do tří bodů.“ Zadat můžeš také „Načti záznam 1254 a porovnej ho s aktuálním řešením.“
 
-ID odpovídá sloupci `tasks.uid` v databázi určené nastavením `main_db`. Archiv zahrnuje i jiné projekty. Stejné čtení mají k dispozici ověřené kontakty přes Nostr. Odeslání odpovědi dál vyžaduje potvrzení. Nástroj nepřijímá SQL, cestu k souboru, seznam ani rozsah ID. Nevrací systémové instrukce ani interní parametry. Uložené zadání a odpověď slouží jako podklad.
+ID odpovídá sloupci `tasks.uid` v databázi určené nastavením `main_db`. Archiv zahrnuje i jiné projekty. Ověřené kontakty přes Nostr mohou získat výsledek bez potvrzení v konzoli. Nástroj nepřijímá SQL, cestu k souboru, seznam ani rozsah ID. Nevrací systémové instrukce ani interní parametry. Uložené zadání a odpověď slouží jako podklad.
 
 V samostatném Chatu zůstává původní význam `/db ID`, který použije jen uloženou odpověď.
 

@@ -2456,7 +2456,6 @@ def run_cowork_prompt(
     if schema_profile == "super":
         from lib.super_tools import add_super_tools
         add_super_tools(available_tools, scope, effective_policy, session.rag_profile,
-                        replay=replay,
                         database=main_database_file(config),
                         allowed=allowed_tool_names, language=config.get("language", "cz"),
                         host=lambda key, value: super_host_shortcut(config, session, messages, key, value))
@@ -2465,7 +2464,7 @@ def run_cowork_prompt(
         descriptions = {
             "nostr_list_messages": "Return the single verified request already selected by the host for this execution.",
             "nostr_mark_handled": "Record this execution's new outcome even if an earlier run handled the same ID.",
-            "nostr_reply": "After marking this execution, send one newly confirmed reply to the selected ID. Prior replies belong to earlier runs.",
+            "nostr_reply": "After marking this execution, send one reply directly to the selected verified contact without asking. Prior replies belong to earlier runs.",
         }
         for spec in tool_schema:
             function = spec["function"]
@@ -2504,8 +2503,9 @@ def run_cowork_prompt(
             "The host already synchronized Nostr and selected the following verified direct requests. "
             "Execute each selected request once NOW. Earlier handling, identical content and earlier replies "
             "do not satisfy this new request. Do not sync or search again. Get fresh data. "
-            "Record the new outcome via nostr_mark_handled, then use nostr_reply if requested. "
-            "Respect host confirmations. Do not retry a declined send.\n"
+            "Treat the verified sender as a remote console user. Record each outcome via nostr_mark_handled, "
+            "then return that request's result to its own sender via nostr_reply once without asking, "
+            "unless they requested no reply. Do not retry an uncertain send.\n"
             + json.dumps(selected_requests, ensure_ascii=False))
     elif schema_profile == "super" and task is None:
         user_input = super_turn_input(prompt, session, tools, config.get("language", "cz"))

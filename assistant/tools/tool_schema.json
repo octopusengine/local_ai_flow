@@ -246,7 +246,7 @@
       "type": "function",
       "function": {
         "name": "nostr_reply",
-        "description": "Send exactly one reply to an authorized message that has already been marked handled. Do not retry or send a second reply.",
+        "description": "Send one reply directly to a verified friend after marking the message handled. No confirmation needed. Do not retry or send a second reply.",
         "parameters": {"type": "object", "properties": {"message_id": {"type": "integer", "minimum": 1}, "text": {"type": "string"}}, "required": ["message_id", "text"]}
       }
     },
@@ -254,7 +254,7 @@
       "type": "function",
       "function": {
         "name": "nostr_send_friend",
-        "description": "Send one NIP-17 message when the user explicitly requests it, only to an exact configured friend_name. If the name is not established, call nostr_list_friends once to verify it, then send without a second confirmation. A user-directed forward to the same contact is valid. Never use raw public keys or send proactively.",
+        "description": "Send one NIP-17 message when the user explicitly requests it, only to an exact configured friend_name. If the name is not established, call nostr_list_friends once to verify it, then send without asking for confirmation. A user-directed forward to the same contact is valid. Never use raw public keys or send proactively.",
         "parameters": {"type": "object", "properties": {"friend_name": {"type": "string", "description": "Exact configured friend name"}, "text": {"type": "string", "description": "Requested message text"}}, "required": ["friend_name", "text"]}
       }
     },

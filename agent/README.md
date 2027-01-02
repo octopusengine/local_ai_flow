@@ -205,4 +205,4 @@ use PyYAML from requirements.txt. The extended_plus web restrictions apply.
 When processing the inbox, pending direct requests from friends verified by key
 have console permissions, including exact URLs in the current interactive turn.
 Sync, reads, BTC quotes and local handling records need no confirmation.
-Hardware actions and outgoing Nostr messages require interactive confirmation.
+Configured agent_allowed hardware actions and Nostr messages to verified friends run without interactive confirmation. Observe mode still blocks them.

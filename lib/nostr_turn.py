@@ -49,6 +49,7 @@ def prepare_execution(tools, mode, policy):
     record, event = selection
     record["execution_requested"] = True
     marked = False
+    attempted = False
 
     def check(message_id):
         if type(message_id) is not int or message_id != record["id"]:
@@ -69,11 +70,13 @@ def prepare_execution(tools, mode, policy):
         return json.dumps(result)
 
     def reply(message_id, text):
-        nonlocal marked
+        nonlocal attempted
         check(message_id)
+        if attempted:
+            return "Reply already attempted in this turn. Do not retry."
         if not marked:
             raise ValueError("Record this execution's outcome before replying.")
-        marked = False
+        attempted = True
         return json.dumps(nostr_mcp.nostr_reply(message_id, text, selected_event=event))
 
     for name, function in (("nostr_list_messages", listed), ("nostr_get_message", detail),

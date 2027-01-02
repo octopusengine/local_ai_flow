@@ -183,7 +183,7 @@ Příklady ovládání a formát SKILL.md najdeš v [přehledu nástrojů](james
 - „Vypiš moje relé a veřejný klíč.“ Agent rozliší obecná a DM relé a vrátí veřejný klíč aktivního účtu jako npub a hex.
 - „Otestuj Nostr.“ Agent zkontroluje místní nastavení a dostupnost obou skupin relé. Stav `degraded` znamená částečný výpadek, `failed` chybu místní kontroly nebo nedostupnost celé skupiny. Úspěšné spojení neověřuje doručení zprávy.
 - „Nechybí ve schránce zprávy?“ Agent porovná obálky na jednotlivých relé s archivem bez dešifrování. Jedna obálka se může objevit na více relé.
-- „Vypiš konverzaci s holinky.“ Agent načte z místního archivu posledních 10 zpráv oběma směry (lze zadat 1 až 20). Historie slouží jen ke čtení. Pro provádění úkolů nadále platí filtr aktuálních zpráv. Odeslání vyžaduje potvrzení v konzoli.
+- „Vypiš konverzaci s holinky.“ Agent načte z místního archivu posledních 10 zpráv oběma směry (lze zadat 1 až 20). Historie slouží jen ke čtení. Odpovědi ověřeným kontaktům odcházejí bez potvrzení v konzoli.
 
 ### Kde upravit chování nástroje
 
@@ -191,9 +191,9 @@ Příklady ovládání a formát SKILL.md najdeš v [přehledu nástrojů](james
 - [lib/wrapp_services.py](../lib/wrapp_services.py) — lokální čas, výchozí cíl a časový limit pingu.
 - [lib/extended_plus.py](../lib/extended_plus.py) — `plus_tools`, kontrola URL, `download`, `PageText`, `MAX_BYTES`, `BTC_URL` a systémové údaje. Změny zde ovlivní i `code64` na Macu.
 - [lib/super_tools.py](../lib/super_tools.py) — `inspect_document` čte UTF-8 včetně BOM do 2 000 000 bajtů. TXT a MD počítá, u CSV/TSV předpokládá záhlaví a hlásí nestejné počty polí. JSON a YAML shrne podle kořene a klíčů, SVG ověří jako XML a vypíše viewBox a počet prvků. Obsah a faktickou správnost dat posuzuj samostatně.
-- [lib/hw_mcp.py](../lib/hw_mcp.py) a [devices.json](../devices.json) — seznam zařízení a povolené akce. Fyzickou akci potvrzuje uživatel.
+- [lib/hw_mcp.py](../lib/hw_mcp.py) a [devices.json](../devices.json) — vyžádané akce s `agent_allowed: true` se provedou bez potvrzení z konzole i přes Nostr.
 - [lib/nostr_mcp.py](../lib/nostr_mcp.py) a [cli_nostr.json](../cli_nostr.json) — sekce `agent` obsahuje `enabled`, `profile`, `max_receive_timeout`, `max_reply_length` a `max_list_messages`. Kontakty pro soukromé zprávy jsou standardně v `data_nostr/friends.json`. Soukromé klíče nepatří do promptu.
-- `confirmed` v [lib/super_tools.py](../lib/super_tools.py) vyžaduje samostatné potvrzení pro akci zařízení, seznam relayů, synchronizaci, označení zprávy jako vyřízené a odeslání zpráv. Potvrzuje se `y`. V režimu observe jsou tyto operace blokované.
+- [Vzdálená konzole](james_tools.md#vzdálená-konzole-přes-nostr) používá seznam kontaktů z `friends.json`. V režimu observe jsou synchronizace, označení zprávy jako vyřízené, odeslání a hardwarové akce blokované.
 
 ### Jak přidat nebo odebrat nástroj
 

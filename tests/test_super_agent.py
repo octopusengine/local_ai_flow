@@ -162,6 +162,7 @@ class SuperTests(unittest.TestCase):
             {"local_status": "handled", "content": "https://example.org/old"},
         ]}
         nostr.nostr_mark_handled.return_value = {"ok": True}
+        nostr.nostr_reply.return_value = {"ok": True}
         self.tools["nostr_sync"].function()
         self.tools["nostr_list_messages"].function()
         self.tools["web_fetch"].function(url=url)
@@ -171,8 +172,8 @@ class SuperTests(unittest.TestCase):
         self.tools["nostr_mark_handled"].function(message_id=4, report="read")
         confirm.assert_not_called()
         self.tools["nostr_reply"].function(message_id=4, text="ok")
-        confirm.assert_called_once()
-        nostr.nostr_reply.assert_not_called()
+        confirm.assert_not_called()
+        nostr.nostr_reply.assert_called_once_with(4, "ok")
 
     @patch("lib.nostr_mcp._policy", return_value={"enabled": True})
     @patch("lib.nostr_mcp._args")
@@ -290,9 +291,10 @@ class SuperTests(unittest.TestCase):
             self.tools["inspect_data"].function(path="../outside.csv")
         with self.assertRaises(ValueError):
             self.tools["web_fetch"].function(url="https://example.org")
-        with patch("builtins.input", return_value="n"), patch("lib.wrapp_agent.nostr_mcp.nostr_reply") as send:
-            self.assertIn("declined", self.tools["nostr_reply"].function(message_id=1, text="test"))
-            send.assert_not_called()
+        with patch("builtins.input", side_effect=AssertionError), patch("lib.hw_mcp.device_runner.run_device_tool") as run:
+            result = self.tools["hardware_run_action"].function(device_id="test-led", action_id="led-toggle")
+            self.assertFalse(json.loads(result)["ok"])
+            run.assert_not_awaited()
 
 
     def test_selected_rag_only(self):
