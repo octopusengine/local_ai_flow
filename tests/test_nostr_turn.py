@@ -47,12 +47,54 @@ class LastRequestTests(unittest.TestCase):
             content=content, delivery_status="ok")
 
     def test_commands(self):
+        self.assertEqual(execution_mode("/nostr"), "pending")
+        self.assertEqual(execution_mode("  /NOSTR  "), "pending")
+        self.assertIsNone(execution_mode("/nostr unknown"))
         for text in ("proveď poslední", "nacti a proved posledni", "načti nostr a vykonej poslední", "/nostr last"):
             self.assertEqual(execution_mode(text), "last")
         self.assertEqual(execution_mode("načti nostr zprávy a vykonej"), "pending_first")
         for text in ("vypiš poslední", "neprováděj poslední", "spusť poslední příkaz",
                      "načti jen nové nostr zprávy a vykonej", "uprav kód pro proveď poslední"):
             self.assertIsNone(execution_mode(text))
+
+    @patch("builtins.input", side_effect=AssertionError("Unexpected console prompt"))
+    def test_pending_batch_then_empty(self, _input):
+        ids = [self.save("one", 1), self.save("two", 2)]
+        self.save("unknown", 3, "other")
+        session = james.CoworkSession(self.root, agent_id="super", tool_schema_profile="super",
+                                      db_enabled=False, log_enabled=False, max_steps=6)
+        history = [{"role": "system", "content": james.cowork_system_prompt(session)}]
+        actions = []
+        for uid in ids:
+            actions.extend([("nostr_mark_handled", dict(message_id=uid, report="ok")),
+                            ("nostr_reply", dict(message_id=uid, text=f"result {uid}"))])
+
+        def model(messages):
+            last = messages[-1]
+            if last["role"] == "user":
+                batch = json.loads(last["content"].split("\n")[-1])
+                self.assertEqual([r["id"] for r in batch], ids)
+            else:
+                self.assertTrue(json.loads(last["content"])["ok"])
+            if not actions:
+                return {"message": {"role": "assistant", "content": "OK"}}
+            tool, args = actions.pop(0)
+            return {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": tool, "arguments": args}}]}}
+
+        result = vars(self.send.return_value)
+        self.send.side_effect = [SimpleNamespace(**{**result, "recipient_event_id": f"sent-{uid}"}) for uid in ids]
+        with patch.object(james.AgentEngine, "_call_ollama", side_effect=model) as call, patch("builtins.print"):
+            config = james.load_james_config()
+            james.run_cowork_prompt(config, session, history, "/nostr")
+            self.assertEqual(call.call_count, 5)
+            empty = james.run_cowork_prompt(config, session, history, "/nostr")
+            self.assertEqual(empty.status, "completed")
+            self.assertEqual(call.call_count, 5)
+        self.assertEqual(self.sync.call_count, 2)
+        self.assertEqual(self.send.call_count, 2)
+        for uid in ids:
+            self.assertEqual(mcp.message_db.get_message(self.db, uid)["reply_content"], f"result {uid}")
 
     def test_repeated_last_and_reply(self):
         first = self.save("first", 1)

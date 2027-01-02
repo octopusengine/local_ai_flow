@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import ast
 from dataclasses import dataclass
 import json
@@ -18,14 +19,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
-from lib import wrapp_nostr as nostr
+from lib_nostr import wrapp_nostr as nostr
 from lib.wrapp_terminal import Terminal
 
 
-__version__ = "0.2.5"
+__version__ = "0.3.1"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-LIBRARY_DIR = PROJECT_ROOT / "lib"
 DEFAULT_ENV_PATH = Path(".env")
 DEFAULT_RELAYS_PATH = Path("data_nostr") / "relays.json"
 DEFAULT_PROFILES_PATH = Path("data_nostr") / "profiles.json"
@@ -85,21 +85,24 @@ def declared_module_version(path: Path) -> str:
 
 
 def used_library_modules() -> list[Path]:
-    """Find local ``lib.wrapp_*`` imports used by this CLI source file."""
-
+    """List directly imported local modules without loading optional dependencies."""
     try:
         source = ast.parse(Path(__file__).read_text(encoding="utf-8"), filename=__file__)
     except (OSError, SyntaxError):
         return []
-    module_names: set[str] = set()
+    paths = set()
     for statement in ast.walk(source):
-        if not isinstance(statement, ast.ImportFrom):
+        if not isinstance(statement, ast.ImportFrom) or not statement.module:
             continue
-        if statement.module == "lib":
-            module_names.update(alias.name for alias in statement.names if alias.name.startswith("wrapp_") or alias.name == "nostr_runner")
-        elif statement.module and (statement.module.startswith("lib.wrapp_") or statement.module == "lib.nostr_runner"):
-            module_names.add(statement.module.removeprefix("lib."))
-    return [LIBRARY_DIR / f"{name}.py" for name in sorted(module_names) if (LIBRARY_DIR / f"{name}.py").is_file()]
+        package, _, module = statement.module.partition(".")
+        if package not in {"lib", "lib_nostr"}:
+            continue
+        names = [module] if module else [alias.name for alias in statement.names]
+        for name in names:
+            path = PROJECT_ROOT / package / f"{name}.py"
+            if path.is_file():
+                paths.add(path)
+    return sorted(paths)
 
 
 def show_library_versions() -> int:
@@ -107,7 +110,7 @@ def show_library_versions() -> int:
 
     print(f"cli_nostr.py: {__version__}")
     for module_path in used_library_modules():
-        print(f"lib/{module_path.name}: {declared_module_version(module_path)}")
+        print(f"{module_path.relative_to(PROJECT_ROOT).as_posix()}: {declared_module_version(module_path)}")
     return 0
 
 
@@ -123,7 +126,7 @@ def record_local_message(args: argparse.Namespace, **fields: object) -> None:
     """Persist a decrypted or outgoing DM without hiding a completed relay action."""
 
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, record_message
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, record_message
 
         uid = record_message(args.db, **fields)
     except (NostrMessageDatabaseError, OSError, TypeError, ValueError) as error:
@@ -131,13 +134,16 @@ def record_local_message(args: argparse.Namespace, **fields: object) -> None:
         return
     if args.verbose:
         print(f"Saved to database: #{uid}")
+    wake = getattr(args, "receive_wakeup", None)
+    if wake is not None and fields.get("direction") == "received":
+        wake.set()
 
 
 def list_message_database(args: argparse.Namespace) -> int:
     """Print the most recent local message rows, with simple direction colors."""
 
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, format_message_rows, list_messages
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, format_message_rows, list_messages
 
         rows = list_messages(args.db, args.db_limit)
         lines = format_message_rows(rows)
@@ -157,7 +163,7 @@ def show_message(args: argparse.Namespace) -> int:
     """Print one complete direct-message record and its handling lifecycle."""
 
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, get_message
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, get_message
 
         row = get_message(args.db, args.db_msg_show)
     except (NostrMessageDatabaseError, OSError, ValueError) as error:
@@ -191,7 +197,7 @@ def mark_message_done(args: argparse.Namespace) -> int:
 
     uid, report = args.msg_done
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, mark_message_handled
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, mark_message_handled
 
         mark_message_handled(args.db, uid, report)
     except (NostrMessageDatabaseError, OSError, ValueError) as error:
@@ -207,7 +213,7 @@ def reply_to_message(args: argparse.Namespace) -> int:
     if not message.strip():
         raise CliNostrError("Reply text must not be empty.")
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, get_message, record_message_reply
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, get_message, record_message_reply
 
         row = get_message(args.db, uid)
     except (NostrMessageDatabaseError, OSError, ValueError) as error:
@@ -221,23 +227,19 @@ def reply_to_message(args: argparse.Namespace) -> int:
     if row["replied_at"] and not args.force:
         raise CliNostrError(f"Message #{uid} already has a recorded reply; use --force to send another one.")
 
-    relay_urls = select_live_relays(args, message_relay_limit(args))
-    if not relay_urls:
-        print("No configured relay is available.", file=sys.stderr)
-        return 3
-    sender_value = get_env_value(args.key_env, args.env)
-    if not sender_value:
-        raise CliNostrError(f"{args.key_env} is not set in {args.env} or the environment.")
+    sender_value = checked_secret(args)
+    relay_urls = recipient_route(args, str(row["sender_pubkey"]))
     try:
-        from lib.nostr_runner import NostrRunnerError, send_nip17_message
+        from lib_nostr.nostr_runner import NostrRunnerError, send_nip17_message
 
         result = send_nip17_message(
-            normalize_private_key(sender_value), str(row["sender_pubkey"]), message, relay_urls,
-            timeout=args.timeout, verbose=args.verbose,
+            sender_value, str(row["sender_pubkey"]), message, relay_urls,
+            sender_relays=args.user_profile.dm_relays, relay_limit=message_relay_limit(args), timeout=args.timeout, verbose=args.verbose,
         )
-        record_message_reply(
-            args.db, uid, event_id=result.recipient_event_id, status=result.delivery_status, content=message,
-        )
+        if result.confirmed_relays:
+            record_message_reply(
+                args.db, uid, event_id=result.recipient_event_id, status=result.delivery_status, content=message,
+            )
     except (NostrRunnerError, NostrMessageDatabaseError, OSError, TypeError, ValueError) as error:
         raise CliNostrError(str(error)) from error
 
@@ -265,7 +267,7 @@ def record_stream_event(args: argparse.Namespace, relay_url: str, event: object)
     if not args.save_stream_to_db:
         return
     try:
-        from lib.wrapp_nostr_db import NostrStreamDatabaseError, record_event
+        from lib_nostr.wrapp_nostr_db import NostrStreamDatabaseError, record_event
 
         record_event(
             args.stream_db,
@@ -286,7 +288,7 @@ def list_stream_database(args: argparse.Namespace) -> int:
     """Print the most recent locally saved public Nostr events."""
 
     try:
-        from lib.wrapp_nostr_db import NostrStreamDatabaseError, format_event_rows, list_events
+        from lib_nostr.wrapp_nostr_db import NostrStreamDatabaseError, format_event_rows, list_events
 
         rows = list_events(args.stream_db, args.db_limit)
         lines = format_event_rows(rows)
@@ -305,7 +307,7 @@ def show_stream_event(args: argparse.Namespace) -> int:
     """Print one full stored Nostr event selected by its local stream DB ID."""
 
     try:
-        from lib.wrapp_nostr_db import NostrStreamDatabaseError, get_event
+        from lib_nostr.wrapp_nostr_db import NostrStreamDatabaseError, get_event
 
         row = get_event(args.stream_db, args.db_show)
     except (NostrStreamDatabaseError, OSError, ValueError) as error:
@@ -357,7 +359,7 @@ def add_follow(args: argparse.Namespace) -> int:
 
     name, pubkey = args.flw_add
     try:
-        from lib.wrapp_nostr_db import NostrFollowDatabaseError, add_follow as add_follow_record
+        from lib_nostr.wrapp_nostr_db import NostrFollowDatabaseError, add_follow as add_follow_record
 
         uid = add_follow_record(args.follows_db, name, pubkey)
     except (NostrFollowDatabaseError, OSError, TypeError, ValueError) as error:
@@ -370,7 +372,7 @@ def list_follows_database(args: argparse.Namespace) -> int:
     """Print follows stored by ``--flw-add``."""
 
     try:
-        from lib.wrapp_nostr_db import NostrFollowDatabaseError, format_follow_rows, list_follows
+        from lib_nostr.wrapp_nostr_db import NostrFollowDatabaseError, format_follow_rows, list_follows
 
         rows = list_follows(args.follows_db, args.db_limit)
         lines = format_follow_rows(rows)
@@ -528,6 +530,11 @@ def apply_setup(args: argparse.Namespace) -> None:
     args.save_stream_to_db = _setup_bool(setup, "save_stream_to_db", True)
     args.stream_allowed = _setup_stream_allowed(setup)
     args.user_profile = select_user_profile(args.profiles, args.user)
+    env_files = setup.get("profile_env_files", {})
+    if not isinstance(env_files, dict) or not all(isinstance(v, str) and v for v in env_files.values()):
+        raise CliNostrError("Invalid profile_env_files")
+    if args.env is None:
+        args.env = Path(env_files.get(args.user, DEFAULT_ENV_PATH))
     args.key_env = args.user_profile.priv_key_name
     args.pub_key = args.user_profile.pub_key
 
@@ -783,69 +790,182 @@ def publish_public_event(args: argparse.Namespace) -> int:
     return 0 if confirmed else 3
 
 
-def publish_dm_relay_list(args: argparse.Namespace) -> int:
-    """Publish the active profile's NIP-17 DM inbox relay list (kind 10050)."""
+def checked_secret(args):
+    value = get_env_value(args.key_env, args.env)
+    if not value:
+        raise CliNostrError(f"{args.key_env} missing in {args.env} or environment")
+    secret = normalize_private_key(value)
+    if private_key_to_public_npub(secret) != args.pub_key:
+        raise CliNostrError(f"{args.key_env} does not match {args.user}. Check --key-info and --env.")
+    return secret
 
+
+def publish_dm_relay_list(args):
+    """Messenger entry point."""
+    return network_action(argparse.Namespace(**{**vars(args), "dm_relays_publish": True}))
+
+
+def inbox_urls(args):
+    profile = args.user_profile
+    config = load_profiles_configuration(args.profiles)["profiles"][profile.identifier]
+    legacy = config.get("legacy_dm_relays", [])
+    if not isinstance(legacy, list) or not all(isinstance(u, str) and u.startswith("wss://") for u in legacy):
+        raise CliNostrError("Invalid legacy_dm_relays")
+    return list(dict.fromkeys([*profile.dm_relays, *legacy]))
+
+
+def discovery_urls(args):
+    config = load_profiles_configuration(args.profiles)["profiles"][args.user]
+    public = config.get("public_relays", [])
+    if not isinstance(public, list) or not all(isinstance(url, str) for url in public):
+        raise CliNostrError("Invalid public_relays")
+    return list(dict.fromkeys(configured_relays(args) + inbox_urls(args) + public))
+
+
+def recipient_route(args, recipient):
+    from lib_nostr import nostr_discovery as nd
+
+    author = friend_public_key(recipient).hex()
+    reports = asyncio.run(nd.discover(discovery_urls(args), author, args.timeout))
+    route = nd.urls_for(nd.latest(reports), 10050)
+    if not route:
+        raise CliNostrError("No verified usable kind 10050 for recipient. Run --dm-test NPUB. Nothing sent.")
+    # Prioritize reachable endpoints without dropping untested DM-only relays.
+    failed = {r.url for r in reports if not r.ms and r.status != "OK"}
+    return sorted(route[:12], key=lambda url: url in failed)
+
+
+def network_action(args):
+    from lib_nostr import nostr_discovery as nd
+
+    if args.discover == "" or args.dm_test == "":
+        raise CliNostrError("Missing discovery target")
+    target = args.discover or args.dm_test or args.pub_key
+    if not target.startswith("npub1") and len(target) != 64:
+        target = load_friends(args.friends).get(target, target)
     try:
-        from pynostr.event import Event
-        from pynostr.key import PrivateKey
-    except ModuleNotFoundError as error:
-        raise CliNostrError("Install event dependencies with: python -m pip install -r requirements_nostr.txt") from error
-    private_value = get_env_value(args.key_env, args.env)
-    if not private_value:
-        raise CliNostrError(f"{args.key_env} is not set in {args.env} or the environment.")
-    secret = normalize_private_key(private_value)
-    private_key = PrivateKey.from_hex(secret)
-    if private_key.public_key.bech32() != args.pub_key:
-        raise CliNostrError(
-            f"Profile {args.user_profile.identifier!r} public key does not match {args.key_env}; "
-            "correct profiles.json or select the matching profile."
-        )
-    inbox_relays = list(args.user_profile.dm_relays)
-    publish_relays = select_live_relays(args, len(configured_relays(args)))
-    if not publish_relays:
-        print("No configured relay is available.", file=sys.stderr)
-        return 3
-    event = Event(
-        pubkey=private_key.public_key.hex(),
-        kind=10050,
-        tags=[["relay", relay_url] for relay_url in inbox_relays],
-        content="",
-    )
-    event.sign(secret)
-    statuses_by_relay = {
-        relay_url: nostr.publish_events(relay_url, [event], args.timeout, args.verbose)
-        for relay_url in publish_relays
-    }
-    event_id = str(event.id)
-    confirmed = 0
-    print(f"Profile: {args.user_profile.identifier} ({args.user_profile.name})")
-    print("NIP-17 DM inbox relays:")
-    for relay_url in inbox_relays:
-        print(f"  {relay_url}")
-    print(f"Relay list event (kind 10050): {event_id}")
-    for relay_url, statuses in statuses_by_relay.items():
-        status = statuses[event_id]
-        is_confirmed = status["ok"] is True
-        confirmed += int(is_confirmed)
-        print(f"{relay_url}: {'confirmed' if is_confirmed else 'unconfirmed'} | {status['detail']}")
-    print(f"Confirmed relays: {confirmed}/{len(publish_relays)}")
-    return 0 if confirmed else 3
+        author = friend_public_key(target).hex()
+    except (TypeError, ValueError, AssertionError) as error:
+        raise CliNostrError("Invalid NPUB, hex or friend name") from error
+    seeds = discovery_urls(args)
+    if args.relay_test:
+        seeds.extend(args.extra_relay)
+        reports = asyncio.run(nd.scan(seeds, author, args.timeout))
+    else:
+        reports = asyncio.run(nd.discover(seeds, author, args.timeout))
+    events = nd.latest(reports)
+    print("Relay | WS ms | AUTH | 0 / 10002 / 10050 | read")
+    for r in reports:
+        flags = ["-" if k not in r.events else "latest" if r.events[k] == events[k]
+                 else "stale" for k in nd.KINDS]
+        print(r.url, r.ms, r.auth, " / ".join(flags), r.status, sep=" | ")
+    for kind, raw in sorted(events.items()):
+        print(kind, event_time_utc(raw["created_at"]), ascii(raw["content"] if kind == 0 else raw["tags"])[:1500])
+    if args.relay_test or args.dm_test:
+        urls = seeds if args.relay_test else nd.urls_for(events, 10050)[:12]
+        if not urls:
+            print("No usable signed kind 10050 found.")
+            return 3
+        checks = asyncio.run(nd.scan(urls, author, args.timeout, inbox=True))
+        print("DM read probe only (no write or delivery test)")
+        for r in checks:
+            print(r.url, r.status, "AUTH" if r.auth else "")
+        return 0 if any(r.status == "OK" for r in checks) else 3
+    if args.refresh:
+        if not events:
+            print("No signed metadata found. Existing snapshot preserved.")
+            return 3
+        path = args.profiles.parent / ("metadata-" + author + ".json")
+        path.write_text(json.dumps(events, indent=2), encoding="utf-8")
+        print("Saved public snapshot:", path)
+    if args.profile_check or args.discover or args.refresh:
+        return 0 if events else 3
+    if args.advertise:
+        kinds = nd.KINDS
+    elif args.profile_publish:
+        kinds = (0,)
+    elif args.relays_publish:
+        kinds = (10002,)
+    elif args.dm_relays_publish:
+        kinds = (10050,)
+    else:
+        raise CliNostrError("No publication selected")
+    if not args.dry_run and not any(r.status == "OK" for r in reports):
+        raise CliNostrError("Cannot check existing metadata. No relay completed the query.")
+    return publish_metadata(args, kinds, events)
+
+
+def publish_metadata(args, kinds, previous):
+    from lib_nostr import nostr_discovery as nd
+    from pynostr.key import PrivateKey
+
+    profile = args.user_profile
+    key = PrivateKey.from_hex(checked_secret(args))
+    config = load_profiles_configuration(args.profiles)["profiles"][profile.identifier]
+    public = config.get("public_relays", configured_relays(args))
+    if not isinstance(public, list) or not public or not all(isinstance(u, str) and nd.endpoint(u) for u in public):
+        raise CliNostrError("Invalid public_relays")
+    if 10050 in kinds and (not profile.dm_relays or not all(nd.endpoint(u) for u in profile.dm_relays)):
+        raise CliNostrError("Invalid dm_relays")
+    targets = list(dict.fromkeys([*configured_relays(args), *public, *profile.dm_relays]))
+    pending = []
+    for kind in kinds:
+        old = previous.get(kind, {})
+        tags, content = [], ""
+        if kind == 0:
+            if not old:
+                print("No visible kind 0. Check other clients before replacing any existing profile.")
+            try:
+                meta = json.loads(old.get("content", "{}"))
+            except ValueError as error:
+                raise CliNostrError("Cannot merge invalid remote metadata") from error
+            fields = config.get("metadata", {})
+            if not isinstance(meta, dict) or not isinstance(fields, dict):
+                raise CliNostrError("Expected metadata object")
+            meta.setdefault("name", profile.name)
+            meta.update(fields)
+            content = json.dumps(meta, ensure_ascii=False)
+            tags = old.get("tags", [])
+        elif kind == 10002:
+            tags = [["r", url] for url in public]
+        else:
+            tags = [["relay", url] for url in profile.dm_relays]
+        if old.get("created_at", 0) >= int(time.time()):
+            raise CliNostrError("Existing event is too recent or in the future. Check clock and retry.")
+        event = nd.Event(pubkey=key.public_key.hex(), kind=kind, tags=tags, content=content)
+        event.sign(key.hex())
+        pending.append(event)
+        print("Publish", kind, ascii(content or tags))
+    print("Targets:", ", ".join(targets))
+    if args.dry_run:
+        return 0
+    results = asyncio.run(nd.publish(dict.fromkeys(targets, pending), args.timeout))
+    reports = asyncio.run(nd.scan(targets, key.public_key.hex(), args.timeout))
+    success = True
+    for event in pending:
+        verified = 0
+        for r in reports:
+            ack = results[r.url][event.id]
+            found = r.events.get(event.kind, {}).get("id") == event.id
+            print(event.kind, r.url, "ACK", ack["ok"], ack["detail"], "read-back", found)
+            verified += int(found)
+        success &= verified > 0
+    return 0 if success else 3
 
 
 def inspect_dm_inbox(args: argparse.Namespace) -> int:
     """Inspect NIP-17 gift-wrap IDs without decrypting or saving a message."""
 
     try:
-        from lib.nostr_runner import NostrRunnerError, inspect_nip17_inbox
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, message_event_ids
+        from lib_nostr.nostr_runner import NostrRunnerError, inspect_nip17_inbox
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, message_event_ids
 
         recipient_pubkey = friend_public_key(args.user_profile.pub_key).hex()
         known_event_ids = message_event_ids(args.db)
         since = max(0, int(time.time()) - message_lookback_seconds(args))
         reports = inspect_nip17_inbox(
             recipient_pubkey,
-            args.user_profile.dm_relays,
+            inbox_urls(args),
             since=since,
             timeout=args.timeout,
         )
@@ -894,21 +1014,14 @@ def send_friend_message(args: argparse.Namespace) -> int:
         available = ", ".join(sorted(friends))
         raise CliNostrError(f"Friend {name!r} was not found. Available: {available}")
     relay_limit = message_relay_limit(args)
-    relay_urls = select_live_relays(args, relay_limit)
-    if not relay_urls:
-        if not getattr(args, "suppress_wait_output", False):
-            print("No configured relay is available.", file=sys.stderr)
-        return 3
-
-    sender_value = get_env_value(args.key_env, args.env)
-    if not sender_value:
-        raise CliNostrError(f"{args.key_env} is not set in {args.env} or the environment.")
+    sender_value = checked_secret(args)
+    relay_urls = recipient_route(args, recipient_value)
     try:
-        from lib.nostr_runner import NostrRunnerError, send_nip17_message
+        from lib_nostr.nostr_runner import NostrRunnerError, send_nip17_message
 
         result = send_nip17_message(
-            normalize_private_key(sender_value), recipient_value, message, relay_urls,
-            timeout=args.timeout, verbose=args.verbose,
+            sender_value, recipient_value, message, relay_urls,
+            sender_relays=args.user_profile.dm_relays, relay_limit=message_relay_limit(args), timeout=args.timeout, verbose=args.verbose,
         )
     except (NostrRunnerError, OSError, TypeError, ValueError) as error:
         raise CliNostrError(str(error)) from error
@@ -928,16 +1041,17 @@ def send_friend_message(args: argparse.Namespace) -> int:
         for statuses in statuses_by_relay.values()
         for status in statuses.values()
     )
-    expected = len(relay_urls) * 2
+    expected = sum(map(len, statuses_by_relay.values()))
+    attempted = sum(result.recipient_event_id in batch for batch in statuses_by_relay.values())
     recipient_confirmed = []
     for relay_url, statuses in statuses_by_relay.items():
-        recipient_status = statuses[result.recipient_event_id]
+        recipient_status = statuses.get(result.recipient_event_id, {"ok": None})
         if recipient_status["ok"] is True:
             recipient_confirmed.append(relay_url)
         for event_id, status in statuses.items():
             print(f"{relay_url} {event_id}: ok={status['ok']} detail={status['detail']!r}")
     print(f"Confirmed writes: {confirmed}/{expected}")
-    print(f"Recipient message confirmed on: {len(recipient_confirmed)}/{len(relay_urls)} relays")
+    print(f"Recipient message confirmed on: {len(recipient_confirmed)}/{attempted} relays")
     record_local_message(
         args,
         direction="sent",
@@ -957,11 +1071,8 @@ def send_friend_message(args: argparse.Namespace) -> int:
 def receive_friend_messages(args: argparse.Namespace) -> int:
     """Receive NIP-17 gift wraps, optionally stopping when relay history is complete."""
 
-    sender_value = get_env_value(args.key_env, args.env)
-    if not sender_value:
-        raise CliNostrError(f"{args.key_env} is not set in {args.env} or the environment.")
-    relay_limit = message_relay_limit(args)
-    relay_urls = select_live_relays(args, relay_limit)
+    sender_value = checked_secret(args)
+    relay_urls = inbox_urls(args)
     if not relay_urls:
         if not getattr(args, "suppress_wait_output", False):
             print("No configured relay is available.", file=sys.stderr)
@@ -988,13 +1099,13 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
         RelayMessageType,
         _Relay,
     ) = nostr_runtime()
-    private_key = PrivateKey.from_hex(normalize_private_key(sender_value))
+    private_key = PrivateKey.from_hex(sender_value)
     own_pubkey = private_key.public_key.hex()
     received_count = 0
     decrypt_errors = 0
     known_event_ids = getattr(args, "known_event_ids", ())
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, message_event_ids
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, message_event_ids
 
         stored_event_ids = message_event_ids(args.db)
     except (NostrMessageDatabaseError, OSError, ValueError) as error:
@@ -1012,6 +1123,19 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
     stopping = False
     suppress_wait_output = bool(getattr(args, "suppress_wait_output", False))
     cancel_event = getattr(args, "receive_cancel_event", None)
+    report_listener = getattr(args, "receive_status", None)
+    listening = set()
+
+    def relay_status(url, active):
+        if report_listener is None:
+            return
+        previous = len(listening)
+        if active and not stopping:
+            listening.add(url)
+        else:
+            listening.discard(url)
+        if len(listening) != previous:
+            report_listener(len(listening), len(relay_urls))
 
     def finish_countdown(*, show_zero: bool = False) -> None:
         nonlocal countdown_active
@@ -1028,6 +1152,9 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
 
     def finish_sync_if_complete() -> None:
         """Stop a history-only receive after every connected relay sent EOSE."""
+        if getattr(args, "receive_wakeup", None) is not None and not pending_connections and not connected_relays:
+            loop.add_callback(stop_listening)
+            return
 
         if sync_history and not pending_connections and connected_relays <= completed_relays:
             loop.add_callback(stop_listening)
@@ -1035,7 +1162,18 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
     def on_message(message_json: list[object], relay_url: str) -> None:
         nonlocal received_count, decrypt_errors
         message_type = message_json[0] if message_json else None
+        if message_type == "CLOSED":
+            relay_status(relay_url, False)
+            finish_countdown()
+            if not suppress_wait_output:
+                print(f"Subscription closed on {relay_url}: {ascii(message_json[2:])[:200]}", file=sys.stderr)
+            if not stopping:
+                connected_relays.discard(relay_url)
+            completed_relays.add(relay_url)
+            finish_sync_if_complete()
+            return
         if message_type == RelayMessageType.END_OF_STORED_EVENTS:
+            relay_status(relay_url, True)
             completed_relays.add(relay_url)
             if args.verbose:
                 finish_countdown()
@@ -1050,6 +1188,7 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
         if message_type != RelayMessageType.EVENT or len(message_json) < 3:
             return
 
+        relay_status(relay_url, True)
         gift_wrap = Event.from_dict(message_json[2])
         gift_wrap_id = str(gift_wrap.id)
         if gift_wrap_id in seen_gift_wrap_ids:
@@ -1144,6 +1283,11 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
 
     def on_raw_message(message: object, relay_url: str) -> None:
         if message is None:
+            relay_status(relay_url, False)
+            if not stopping:
+                connected_relays.discard(relay_url)
+            completed_relays.add(relay_url)
+            finish_sync_if_complete()
             if args.verbose:
                 finish_countdown()
                 print(f"Relay closed the connection: {relay_url}")
@@ -1189,6 +1333,8 @@ def receive_friend_messages(args: argparse.Namespace) -> int:
         loop.run_sync(lambda: gen.sleep(0.05), timeout=1)
         loop.close(all_fds=True)
 
+    if getattr(args, "receive_wakeup", None) is not None and not connected_relays and not received_count:
+        return 3
     if received_count:
         if not suppress_wait_output:
             print(f"Messages received: {received_count}")
@@ -1204,7 +1350,7 @@ def sync_friend_messages(args: argparse.Namespace) -> int:
     """Fetch and save the configured NIP-17 history window, without live waiting."""
 
     try:
-        from lib.wrapp_nostr_db import NostrMessageDatabaseError, message_event_ids
+        from lib_nostr.wrapp_nostr_db import NostrMessageDatabaseError, message_event_ids
 
         before = message_event_ids(args.db)
     except (NostrMessageDatabaseError, OSError, ValueError) as error:
@@ -1337,7 +1483,7 @@ def followed_authors(args: argparse.Namespace) -> tuple[list[str], dict[str, str
     """Read saved follows and stream.allowed authors for the public filter."""
 
     try:
-        from lib.wrapp_nostr_db import NostrFollowDatabaseError, list_all_follows
+        from lib_nostr.wrapp_nostr_db import NostrFollowDatabaseError, list_all_follows
 
         follows = list_all_follows(args.follows_db)
     except (NostrFollowDatabaseError, OSError, ValueError) as error:
@@ -1508,6 +1654,94 @@ def generate_private_key_hex() -> str:
         value = int.from_bytes(secrets.token_bytes(32), "big")
         if 0 < value < SECP256K1_ORDER:
             return f"{value:064x}"
+
+
+BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+
+def vanity_options(values: list[str] | None) -> tuple[list[tuple[str, bool]], int]:
+    """Validate pipe-separated prefix/*substring alternatives and total count."""
+    if values is None:
+        return [("", False)], 1
+    if not 1 <= len(values) <= 2:
+        raise CliNostrError('Use --vanity "PATTERN|PATTERN" [N].')
+    patterns: list[tuple[str, bool]] = []
+    for variant in values[0].split("|"):
+        variant = variant.strip()
+        anywhere = variant.startswith("*")
+        pattern = variant[1:] if anywhere else variant
+        if not pattern or any(char not in BECH32_CHARSET for char in pattern):
+            raise CliNostrError(
+                f"Invalid vanity variant {variant!r}. "
+                f"Vanity pattern must use lowercase Bech32 characters: {BECH32_CHARSET}. "
+                "Characters b, i, o and 1 are not allowed; use e.g. acx instead of abc."
+            )
+        if len(pattern) > 58:
+            raise CliNostrError("Vanity pattern cannot exceed the 58 characters after npub1.")
+        # The 52nd payload character has one key bit and four zero padding bits.
+        if not anywhere and len(pattern) >= 52 and pattern[51] not in "qs":
+            raise CliNostrError("The 52nd character after npub1 must be q or s (Bech32 padding).")
+        if (pattern, anywhere) not in patterns:
+            patterns.append((pattern, anywhere))
+    try:
+        count = int(values[1]) if len(values) == 2 else 3
+    except ValueError as error:
+        raise CliNostrError("Vanity N must be a positive whole number.") from error
+    if count < 1:
+        raise CliNostrError("Vanity N must be a positive whole number.")
+    return patterns, count
+
+
+def generate_keys(args: argparse.Namespace) -> int:
+    """Save each match immediately; never print a private key or replace a file."""
+    patterns, count = vanity_options(args.vanity)
+    try:
+        from pynostr.key import PrivateKey
+    except ModuleNotFoundError as error:
+        raise CliNostrError("Install dependencies with: python -m pip install -r requirements_nostr.txt") from error
+    stem = f"nostr_temp_{datetime.now():%y%m%d_%H%M}"
+    path = Path(f"{stem}.txt")
+    suffix = 0
+    found = attempts = 0
+    started = time.monotonic()
+    seen: set[str] = set()
+    try:
+        while True:
+            try:
+                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                break
+            except FileExistsError:
+                suffix += 1
+                path = Path(f"{stem}_{suffix}.txt")
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as output:
+            print(f"Generating {count} key(s); output: {path.resolve()}", flush=True)
+            try:
+                while found < count:
+                    secret = generate_private_key_hex()
+                    public = PrivateKey.from_hex(secret).public_key
+                    public_hex = public.hex()
+                    npub = public.bech32()
+                    attempts += 1
+                    body = npub[5:]
+                    matches = any(pattern in body if anywhere else body.startswith(pattern)
+                                  for pattern, anywhere in patterns)
+                    if matches and npub not in seen:
+                        output.write(f"{secret}\n{npub}\n{public_hex}\n\n")
+                        output.flush()
+                        os.fsync(output.fileno())
+                        seen.add(npub)
+                        found += 1
+                        print(f"Found {found}/{count}: {npub} (attempts: {attempts})", flush=True)
+                    if attempts % 100_000 == 0 and found < count:
+                        now = time.monotonic()
+                        print(f"Searched {attempts} keys; {found}/{count} found; {attempts / max(now - started, 0.001):.0f} keys/s", flush=True)
+            except KeyboardInterrupt:
+                print(f"\nInterrupted. Saved {found}/{count} key(s) to {path.resolve()}.", flush=True)
+                return 130
+    except OSError as error:
+        raise CliNostrError(f"Cannot save generated keys to {path}: {error}") from error
+    print(f"Saved {found} key(s) to {path.resolve()}.")
+    return 0
 
 
 def read_dotenv(path: Path) -> dict[str, str]:
@@ -1733,7 +1967,11 @@ def doctor(args: argparse.Namespace) -> int:
 
     checks: list[tuple[str, bool, str]] = []
     checks.append(("Profile", True, f"{args.user_profile.identifier} ({args.user_profile.name})"))
-    checks.append(("Private key", bool(get_env_value(args.key_env, args.env)), f"{args.key_env} in {args.env}"))
+    try:
+        checked_secret(args)
+        checks.append(("Key matches NPUB", True, f"{args.key_env} ({args.env} or environment)"))
+    except CliNostrError as error:
+        checks.append(("Key matches NPUB", False, str(error)))
     try:
         relays = load_relays(args.relays)
         checks.append(("Relay list", True, f"{len(relays)} relay(s): {args.relays}"))
@@ -1769,9 +2007,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--key-create", action="store_true", help="generate and save the selected private key to .env")
+    action.add_argument("--key-generate", action="store_true", help="generate offline keys into nostr_temp_YYMMDD_HHMM.txt")
     action.add_argument("--key-info", action="store_true", help="show the selected identity public key")
     action.add_argument("--config", action="store_true", help="show NOSTR configuration status without secrets")
     action.add_argument("--relays", dest="list_relays", action="store_true", help="list configured relay pins without contacting them")
+    for flag, help_text in (
+        ("relay-test", "probe metadata and DM reads, latency and AUTH"),
+        ("profile-check", "compare signed profile and relay lists"),
+        ("refresh", "save latest visible signed metadata locally"),
+        ("profile-publish", "publish kind 0, merging visible metadata"),
+        ("relays-publish", "publish public read/write relays (10002)"),
+        ("advertise", "publish and verify kinds 0, 10002 and 10050"),
+    ):
+        action.add_argument("--" + flag, action="store_true", help=help_text)
+    action.add_argument("--discover", metavar="NPUB", help="find signed public metadata")
+    action.add_argument("--dm-test", metavar="NPUB", help="check recipient DM route without sending")
+    parser.add_argument("--extra-relay", action="append", default=[], help="extra URL for --relay-test")
+    parser.add_argument("--dry-run", action="store_true", help="preview metadata publication only")
     action.add_argument("--doctor", action="store_true", help="check local Nostr setup without contacting relays")
     action.add_argument("-L", "--lib-version", action="store_true", help="show versions of local wrapper modules used by this CLI")
     action.add_argument("--examples", action="store_true", help="show command examples")
@@ -1828,7 +2080,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DAYS",
         help="stream saved follows and stream.allowed authors; optionally fetch DAYS of history first",
     )
-    parser.add_argument("--env", type=Path, default=DEFAULT_ENV_PATH, metavar="PATH", help=".env file (default: .env)")
+    parser.add_argument("--vanity", nargs="+", metavar="PATTERN_OR_N", help='with --key-generate: "PATTERN|PATTERN" [N], default N=3 total; each variant is a prefix or *substring after npub1')
+    parser.add_argument("--env", type=Path, default=None, metavar="PATH", help="override profile_env_files or .env")
     parser.add_argument(
         "--user",
         default=DEFAULT_PROFILE_NAME,
@@ -1846,11 +2099,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_console_encoding()
     parser = build_parser()
     args = parser.parse_args(argv)
+    publishing = args.advertise or args.profile_publish or args.relays_publish or args.dm_relays_publish
+    if args.dry_run and not publishing:
+        parser.error("--dry-run requires a metadata publication action")
+    if args.extra_relay and not args.relay_test:
+        parser.error("--extra-relay requires --relay-test")
+    if args.vanity is not None and not args.key_generate:
+        parser.error("--vanity requires --key-generate.")
+    if args.key_generate:
+        return generate_keys(args)
     if args.lib_version:
         return show_library_versions()
     if args.examples:
         return show_examples()
     if args.profile_create:
+        args.env = args.env or DEFAULT_ENV_PATH
         return create_profile(args)
     apply_setup(args)
     if args.key_create:
@@ -1869,8 +2132,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return stream_events(args)
     if args.event is not None:
         return publish_public_event(args)
-    if args.dm_relays_publish:
-        return publish_dm_relay_list(args)
+    if publishing or args.relay_test or args.profile_check or args.refresh or args.discover is not None or args.dm_test is not None:
+        return network_action(args)
     if args.dm_inbox:
         return inspect_dm_inbox(args)
     if args.msg:

@@ -206,3 +206,4 @@ When processing the inbox, pending direct requests from friends verified by key
 have console permissions, including exact URLs in the current interactive turn.
 Sync, reads, BTC quotes and local handling records need no confirmation.
 Configured agent_allowed hardware actions and Nostr messages to verified friends run without interactive confirmation. Observe mode still blocks them.
+In an interactive Super session, /nostr on enables background reception of new verified messages. A green You: prompt indicates a responding relay. /nostr status shows listener state and relay count. /nostr off, changing projects or exiting stops it. /nostr processes one pending batch and /nostr last explicitly repeats the latest request.

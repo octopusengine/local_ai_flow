@@ -97,9 +97,27 @@ Ověřený kontakt z `friends.json` může používat Nostr jako vzdálenou konz
 
 ### Vzdálená konzole přes Nostr
 
+| Příkaz v interaktivní relaci Super agenta | Výsledek |
+|---|---|
+| `/nostr on` | Zapne příjem nových soukromých zpráv na pozadí. Agent se při čekání na řádku `You:` probudí bez Enteru. |
+| `/nostr status` | Ukáže místní stav přijímače a počet naslouchajících relé z celkového počtu. Při výpadku vypíše i poslední chybu. |
+| `/nostr off` | Zastaví přijímač a uvolní historii vzdálených konverzací v paměti. Zprávy v SQLite zůstanou uložené. |
+| `/nostr` | Jednou synchronizuje a zpracuje aktuální dávku čekajících zpráv. |
+| `/nostr last` | Výslovně zopakuje nejnovější ověřený požadavek bez ohledu na předchozí vyřízení. |
+
+**Zelené `You:`** znamená, že alespoň jedno připojené relé odpovědělo na odběr zpráv událostí nebo oznámením konce historie (EOSE). Při vypnutí, připojování nebo ztrátě všech spojení má řádek běžnou barvu. Příkaz `/nostr status` funguje i v terminálu bez barev a nevolá model ani síť.
+
+Po zapnutí pošli z kontaktu ve `friends.json` například „Jaký je kurz BTC?“ a potom „Kolik je to v korunách za půl bitcoinu?“. Každý veřejný klíč má vlastní krátkou historii posledních dvou výměn, oddělenou od místní konzole. Odpověď jde původnímu odesílateli. Text v terminálu můžeš dál psát. Když přijde požadavek uprostřed rozepsaného řádku, editor po dokončení obnoví jeho obsah i pozici kurzoru.
+
+Příjem běží v samostatném vlákně. Model a nástroje vykonávají úlohy postupně. Další zpráva počká na dokončení aktuálního kroku konverzace. Stejně tak `/nostr off` nezruší právě běžící akci. Když relé vypadnou, přijímač spojení obnovuje. Opakovaně doručené obálky téže zprávy neznamenají další úkol.
+
+Živý režim vyžaduje interaktivní terminál a povolenou Nostr politiku. Spouští pouze zprávy uložené nově a vytvořené od okamžiku zapnutí podle času odesílatele. Při rozdílných hodinách zkontroluj schránku ručně. Změna projektu nebo ukončení konzole zastaví příjem. V nové relaci je standardně vypnutý. Režim `observe` jej nepovoluje.
+
+V konzoli Super agenta zadej **`/nostr`**. James jednou synchronizuje schránku a vybere nejnovější čekající zprávy ověřených kontaktů podle limitu `agent.max_list_messages` v `cli_nostr.json` (aktuálně 5). Vybranou dávku předá agentovi od nejstarší zprávy po nejnovější. Agent se pokusí vyřídit každou zvlášť a odpovědět jejímu odesílateli. Při prázdné frontě skončí bez opakování starých úkolů. Pro další dávku zadej příkaz znovu.
+
 Z ověřeného účtu pošli například „Rozsviť LED na test-led“. Při zpracování zprávy má agent spustit `led-on`, uložit výsledek přes `nostr_mark_handled` a jednou odpovědět přes `nostr_reply`. Pokud odpověď nechceš, přidej „neodpovídej“. Pro zhasnutí použij `led-off`. Akce `led-toggle` je v [devices.json](../devices.json) povolená pouze pro ruční použití.
 
-V konzoli vyvoláš zpracování poslední zprávy přes `/nostr last`. Každé opakování příkazu může znovu provést fyzickou akci a odeslat odpověď. Automatické provedení po načtení zprávy neznamená nepřetržité sledování schránky.
+Každé opakování `/nostr last` může znovu provést fyzickou akci a odeslat odpověď. Pro běžnou průběžnou komunikaci stačí jednou zadat `/nostr on`.
 
 Pro dotaz „Co mám vyřídit?“ použij `nostr_sync` a poté `nostr_list_messages`. Pro „Ukaž konverzaci s holinky“ použij `nostr_conversation`. Prázdná fronta úkolů může mít za sebou dlouhou konverzaci. Archiv slouží pouze ke čtení.
 

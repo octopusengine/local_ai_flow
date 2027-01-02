@@ -1,4 +1,4 @@
-"""Explicit interactive execution of the last verified Nostr request."""
+"""Interactive execution of pending Nostr requests or one explicit replay."""
 import json
 import re
 import unicodedata
@@ -12,6 +12,8 @@ def execution_mode(prompt):
     text = "".join(c for c in text if not unicodedata.combining(c))
     text = re.sub(r"[,.!\s]+", " ", text).strip()
     text = text.removeprefix("$nostr ").removeprefix("prosim ").removesuffix(" prosim")
+    if text == "/nostr":
+        return "pending"
     if text == "/nostr last":
         return "last"
     # Match standalone commands only, not quoted examples, negations or coding tasks.
@@ -33,53 +35,63 @@ def execution_mode(prompt):
 
 
 def prepare_execution(tools, mode, policy):
-    """Synchronize once and bind any replay permission to one event for this turn."""
+    """Freeze the selected IDs before any outgoing reply changes the live queue."""
     if policy is ToolPolicy.OBSERVE:
         raise ValueError("Nostr execution unavailable in observe mode.")
     sync = json.loads(tools["nostr_sync"].function())
     if not sync.get("ok"):
         raise ValueError("Nostr synchronization failed.")
-    if mode == "pending_first":
+    selected = []
+    if mode in {"pending", "pending_first"}:
         queue = json.loads(tools["nostr_list_messages"].function())
-        if queue["messages"]:
-            return queue["messages"]
-    selection = nostr_mcp.latest_request()
-    if selection is None:
-        raise ValueError("Nostr: no incoming message from a configured friend for this profile.")
-    record, event = selection
-    record["execution_requested"] = True
-    marked = False
-    attempted = False
+        selected = nostr_mcp.pending_selection(queue["messages"])
+        if not selected and mode == "pending":
+            return []
+    if not selected:
+        selection = nostr_mcp.latest_request()
+        if selection is None:
+            raise ValueError("Nostr: no incoming message from a configured friend for this profile.")
+        selection[0]["execution_requested"] = True
+        selected = [selection]
+    return bind_selection(tools, selected)
+
+
+def bind_selection(tools, selected):
+    """Scope message tools to the verified events selected for one model turn."""
+    records = {record["id"]: record for record, _ in selected}
+    events = {record["id"]: event for record, event in selected}
+    marked = set()
+    attempted = set()
 
     def check(message_id):
-        if type(message_id) is not int or message_id != record["id"]:
-            raise ValueError("Only the selected Nostr message is authorized for this turn.")
+        if type(message_id) is not int or message_id not in records:
+            raise ValueError("Only selected Nostr messages are authorized for this turn.")
 
     def listed(limit=None, pending_only=True):
-        return json.dumps({"messages": [record], "has_more": False, "selection": "last"}, ensure_ascii=False)
+        items = [r for uid, r in records.items() if not pending_only or uid not in marked]
+        return json.dumps({"messages": items[:limit], "has_more": len(items[:limit]) < len(items)}, ensure_ascii=False)
 
     def detail(message_id):
         check(message_id)
-        return json.dumps({"message": record}, ensure_ascii=False)
+        return json.dumps({"message": records[message_id]}, ensure_ascii=False)
 
     def mark(message_id, report):
-        nonlocal marked
         check(message_id)
-        result = nostr_mcp.nostr_mark_handled(message_id, report, selected_event=event)
-        marked = True
+        result = nostr_mcp.nostr_mark_handled(message_id, report, selected_event=events[message_id])
+        marked.add(message_id)
         return json.dumps(result)
 
     def reply(message_id, text):
-        nonlocal attempted
         check(message_id)
-        if attempted:
+        if message_id in attempted:
             return "Reply already attempted in this turn. Do not retry."
-        if not marked:
+        if message_id not in marked:
             raise ValueError("Record this execution's outcome before replying.")
-        attempted = True
-        return json.dumps(nostr_mcp.nostr_reply(message_id, text, selected_event=event))
+        attempted.add(message_id)
+        return json.dumps(nostr_mcp.nostr_reply(message_id, text, selected_event=events[message_id],
+                                                allow_repeat=bool(records[message_id].get("execution_requested"))))
 
     for name, function in (("nostr_list_messages", listed), ("nostr_get_message", detail),
                            ("nostr_mark_handled", mark), ("nostr_reply", reply)):
         tools[name] = AgentTool(name, function, tools[name].safety)
-    return [record]
+    return list(records.values())

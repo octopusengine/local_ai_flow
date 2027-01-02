@@ -31,6 +31,7 @@ def shortcut_list(query: str = ""):
         elif term in key:
             groups.setdefault(entry["kind"], []).append("/" + key)
     return {"catalog": groups, "aliases": {k: v for k, v in aliases.items() if term in k or term in v},
+            "console": [c for c in ("/nostr", "/nostr last", "/nostr on", "/nostr off", "/nostr status") if term in c],
             "routes": {k: v[0] for k, v in ROUTES.items() if term in k},
             "documentation": ["/docs", "/docs SOURCE", "/help TOPIC", "/faq [TOPIC]"],
             "host": sorted(k for k in HOST if term in k)}

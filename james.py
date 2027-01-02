@@ -10,6 +10,7 @@ import json
 import os
 import socket
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
@@ -2405,6 +2406,7 @@ def run_cowork_prompt(
     policy_override: ToolPolicy | None = None,
     allowed_tool_names: frozenset[str] | None = None,
     task: str | None = None,
+    live_selection=None,
 ) -> AgentRun:
     """Run one model turn with the shared engine and store a completed report."""
     project_data = load_project_config(config)
@@ -2437,11 +2439,21 @@ def run_cowork_prompt(
         max_tool_output_characters=session.max_tool_output_characters,
     )
     selected_requests = None
-    if schema_profile == "super" and task is None and allowed_tool_names is None:
+    if live_selection is not None:
+        if (schema_profile != "super" or task is not None or allowed_tool_names is not None
+                or effective_policy is ToolPolicy.OBSERVE or len(live_selection) != 1):
+            raise ValueError("Invalid live Nostr turn.")
+        from lib.nostr_turn import bind_selection
+        selected_requests = bind_selection(available_tools, live_selection)
+    elif schema_profile == "super" and task is None and allowed_tool_names is None:
         from lib.nostr_turn import execution_mode, prepare_execution
         mode = execution_mode(prompt)
         if mode:
             selected_requests = prepare_execution(available_tools, mode, effective_policy)
+            if not selected_requests:
+                run.status = "completed"
+                run.final_answer = "Nostr: žádné čekající zprávy od ověřených kontaktů."
+                return run
     replay = bool(selected_requests and selected_requests[0].get("execution_requested"))
     if schema_profile in {"extended_plus", "super"}:
         from lib.extended_plus import plus_tools
@@ -2505,7 +2517,9 @@ def run_cowork_prompt(
             "do not satisfy this new request. Do not sync or search again. Get fresh data. "
             "Treat the verified sender as a remote console user. Record each outcome via nostr_mark_handled, "
             "then return that request's result to its own sender via nostr_reply once without asking, "
-            "unless they requested no reply. Do not retry an uncertain send.\n"
+            "unless they requested no reply. Process in the supplied order, using each message's own ID. "
+            "If a request fails, report that failure to its sender and continue with the remaining messages. "
+            "Do not retry an uncertain send.\n"
             + json.dumps(selected_requests, ensure_ascii=False))
     elif schema_profile == "super" and task is None:
         user_input = super_turn_input(prompt, session, tools, config.get("language", "cz"))
@@ -2577,7 +2591,11 @@ def _run_cowork_one_shot(config: dict[str, Any], session: CoworkSession) -> None
     render_page_header(config, "cowork", session.agent_id, "one-shot", cowork_session=session)
     width = int(config["width"])
     render_section_header(width, "COWORK · AGENT · ONE-SHOT", config)
-    prompt = input("Task (empty = cancel): ").strip()
+    if sys.platform == "darwin" and sys.stdin.isatty():
+        from lib.agent_console import AgentLine
+        prompt = AgentLine().read("Task: ").strip()
+    else:
+        prompt = input("Task (empty = cancel): ").strip()
     if not prompt:
         return
     try:
@@ -2605,7 +2623,7 @@ def super_console_command(config, session, messages, prompt):
     value = tokens[1].strip() if len(tokens) == 2 else ""
     if key == "/hlp" or (key == "/help" and not value):
         print("/cmd [filter]  /skills  /skill NAME|off|reload  $NAME request\n"
-              "/docs [source]  /help TOPIC  /faq [topic]  /db ID  /nostr last\n"
+              "/docs [source]  /help TOPIC  /faq [topic]  /db ID  /nostr [on|off|status|last]\n"
               "/rag [wiki|off]  /mod [model]  /proj [folder]  /clr  /bye\n"
               "/task [file.json|off]  /bot [name|off]  /debug [on|off]  /tool --option")
     elif key == "/db":
@@ -2691,14 +2709,57 @@ def _run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) -
     Terminal().c(f"Agent session ({session.agent_label}): {cowork_project_label(session.project_directory)} | {session.model} | {session.policy.value}")
     Terminal().y("Type 'exit' or 'quit' to return to Cowork Agent.")
     if session.agent_id == "super":
-        print("/hlp  /cmd  /docs  /help TOPIC  /faq  /skills  /skill NAME  $NAME request")
+        print("/hlp  /cmd  /nostr [on|off|status|last]  /docs  /help TOPIC  /faq  /skills  /skill NAME  $NAME request")
     messages: list[dict[str, object]] = [{"role": "system", "content": cowork_system_prompt(session)}]
+    with ExitStack() as cleanup:
+        _agent_console_loop(config, session, messages, cleanup)
+
+
+def _agent_console_loop(config, session, messages, cleanup):
+    from lib.agent_console import AgentLine
+    from lib.nostr_live import LiveInbox
+    editor = AgentLine()
+    live = None
+    last_error = None
     while True:
         try:
-            prompt = input(f"\n{Terminal().color('c', 'You: ')}")
+            label = "You: " if session.agent_id == "super" else Terminal().color("c", "You: ")
+            if live or (sys.platform == "darwin" and sys.stdin.isatty()):
+                print()
+                if live:
+                    green = Terminal().color("g", "You: ")
+                    prompt = editor.read(lambda: green if live.relays[0] else label, live.wake)
+                else:
+                    prompt = editor.read(label)
+            else:
+                prompt = input("\n" + label)
         except (EOFError, KeyboardInterrupt):
             print()
             return
+        if prompt is None:
+            if live.error and live.error != last_error:
+                Terminal().r(f"Nostr: {live.error} Retrying.")
+            last_error = live.error
+            try:
+                item = live.next_request()
+                if item:
+                    sender, selected = item
+                    record = selected[0][0]
+                    print(f"[Nostr] #{record['id']} {record['sender']}")
+                    if sender not in live.histories:
+                        live.histories[sender] = [{"role": "system", "content": cowork_system_prompt(session)}]
+                    history = live.histories[sender]
+                    try:
+                        run = run_cowork_prompt(config, session, history, record["content"], live_selection=selected)
+                        live.remember_reply(history, run, record["id"])
+                        print_cowork_run(run)
+                    finally:
+                        compact_nostr_session_history(history)
+            except (ValueError, OSError, RuntimeError, sqlite3.Error) as error:
+                Terminal().r(f"Nostr: {error}")
+            except KeyboardInterrupt:
+                return
+            continue
         if prompt.strip().casefold() in {"exit", "quit"}:
             return
         if not prompt.strip():
@@ -2707,7 +2768,33 @@ def _run_cowork_coding_session(config: dict[str, Any], session: CoworkSession) -
             if session.agent_id == "super":
                 if prompt.strip().lower() == "/bye":
                     return
+                command = " ".join(prompt.casefold().split())
+                if command == "/nostr status":
+                    print(live.status() if live else "Nostr OFF")
+                    continue
+                if command == "/nostr on":
+                    if live is None:
+                        if not sys.stdin.isatty():
+                            raise ValueError("/nostr on requires an interactive terminal.")
+                        live = LiveInbox(session)
+                        cleanup.callback(live.close)
+                        live.thread.start()
+                        last_error = None
+                    print(live.status())
+                    continue
+                if command == "/nostr off":
+                    if live:
+                        live.close()
+                        live = None
+                    print("Nostr OFF")
+                    continue
                 prompt = super_console_command(config, session, messages, prompt)
+                if live and live.project != session.project_directory:
+                    live.close()
+                    live = None
+                    print("Nostr OFF — project changed.")
+                if live and command.split()[0] in {"/rag", "/clr", "/skill"}:
+                    live.histories.clear()
                 if not prompt:
                     continue
             run = run_cowork_prompt(config, session, messages, prompt)

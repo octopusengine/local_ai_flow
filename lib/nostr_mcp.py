@@ -438,6 +438,25 @@ def nostr_sync(timeout_seconds: float = 30.0) -> dict[str, object]:
     return _receive(timeout_seconds, sync_history=True)
 
 
+def pending_selection(records):
+    """Bind the current batch to verified inbound events for the active account."""
+    if not records:
+        return []
+    policy = _policy()
+    _require_enabled(policy)
+    args = _args(policy)
+    own = cli_nostr.friend_public_key(args.user_profile.pub_key).hex().lower()
+    names = _friend_nicknames(args)
+    selected = []
+    for record in reversed(records):
+        row = message_db.get_message(args.db, record["id"])
+        if (row is not None and row["direction"] == "received" and not row["handled_at"]
+                and not row["replied_at"] and row["recipient_pubkey"].lower() == own
+                and row["sender_pubkey"].lower() in names):
+            selected.append((_message_record(row, names), row["event_id"]))
+    return selected
+
+
 def latest_request():
     """Host-only selection for one explicit run. Never expose the event token to the model."""
     policy = _policy()
@@ -477,7 +496,7 @@ def nostr_mark_handled(message_id: int, report: str, *, selected_event=None) -> 
     return {"ok": True, "message_id": message_id, "status": "handled"}
 
 
-def nostr_reply(message_id: int, text: str, *, selected_event=None) -> dict[str, object]:
+def nostr_reply(message_id: int, text: str, *, selected_event=None, allow_repeat=False) -> dict[str, object]:
     """Send one recorded reply to an authorized, already handled inbound message."""
     policy = _policy()
     _require_enabled(policy)
@@ -491,7 +510,7 @@ def nostr_reply(message_id: int, text: str, *, selected_event=None) -> dict[str,
             row = _execution_row(args, message_id, selected_event)
             if not row["handled_at"]:
                 raise NostrMcpError("Message must first be marked handled.")
-            if row["replied_at"] and selected_event is None:
+            if row["replied_at"] and not (selected_event and allow_repeat):
                 raise NostrMcpError("Message already has a recorded reply.")
             relay_urls = cli_nostr.select_live_relays(args, cli_nostr.message_relay_limit(args))
             if not relay_urls:
