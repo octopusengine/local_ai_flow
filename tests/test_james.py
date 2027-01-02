@@ -913,7 +913,7 @@ class JamesChatCommandTests(unittest.TestCase):
         ):
             james.render_chat_models("qwen3.5:latest")
 
-        self.assertEqual(run.call_args.args[0], ["ollama", "list"])
+        self.assertEqual(run.call_args.args[0], james.ollama_list_command())
         self.assertEqual(run.call_args.kwargs["cwd"], james.PROJECT_ROOT)
         self.assertIn("<yellow>qwen3.5:latest</yellow> abc 4 GB", output.getvalue())
         self.assertIn("other:def ghi 2 GB", output.getvalue())
@@ -1727,6 +1727,7 @@ class JamesMenuTests(unittest.TestCase):
                 "flow_muse_256k_recall.txt",
                 "flow_test_3models_mac_16k_cz.txt",
                 "flow_muse_1m_recall.txt",
+                "flow_super27_mac_256k.txt",
             ],
         )
         for name in ("flow_mod_muse.txt", "flow_mod_muse_cz.txt", "flow_mod_muse_8k.txt", "flow_mod_muse_cz_8k.txt"):
@@ -1766,7 +1767,7 @@ class JamesMenuTests(unittest.TestCase):
 
         self.assertEqual(saved, {"name": "James"})
 
-    def test_main_menu_renders_requested_three_by_three_shortcuts(self) -> None:
+    def test_main_menu_renders_shortcuts_and_language(self) -> None:
         config = james.load_james_config()
         config["language"] = "cz"
         output = StringIO()
@@ -1782,9 +1783,9 @@ class JamesMenuTests(unittest.TestCase):
         for label in ("chat", "mcp", "about", "flow", "rag", "setup", "database", "cowork", "help"):
             self.assertIn(label, rendered)
         self.assertIn(f"jam3$-01 - v{james.__version__} | project: project_example | menu", rendered)
-        self.assertIn(" project_example | cz |", rendered)
+        self.assertIn(" project_example | menu  | cz |", rendered)
         self.assertLess(
-            output.getvalue().index(" project_example | cz |"),
+            output.getvalue().index(" project_example | menu  | cz |"),
             output.getvalue().index("-" * int(config["width"])),
         )
         menu_lines = [line for line in output.getvalue().splitlines() if "|" in line and "chat" in line.casefold()]
@@ -1827,7 +1828,9 @@ class JamesMenuTests(unittest.TestCase):
                 cowork_session=james.CoworkSession(Path("project_test"), model="qwen3.8:latest",
                                                    agent_options={"num_ctx": 32768}, max_steps=32),
             )
-        self.assertIn(" | hw: CPU 32 GB | debug: false | cz\n| project: project_test | model: qwen3.8:latest | ctx: 32 k | st: 32", output.getvalue())
+        for value in ("hw: CPU 32 GB | debug: false | cz", "project: project_test", "model: qwen3.8:latest",
+                      "ctx: 32 k", "st: 32", "policy: code"):
+            self.assertIn(value, output.getvalue())
 
     def test_chat_header_shows_yellow_language_and_debug_state(self) -> None:
         terminal = Mock()
@@ -1892,8 +1895,10 @@ class JamesMenuTests(unittest.TestCase):
 
     def test_flow_cursor_opens_models_between_test_and_single(self) -> None:
         config = james.load_james_config()
-        english = ["flow_mod_q35.txt", "flow_mod_q34.txt", "flow_mod_q38.txt", "flow_mod_gpt.txt", "flow_mod_g4.txt", "flow_mod_orn9.txt"]
-        self.assertEqual(config["flows_models"], english + [name.replace(".txt", "_cz.txt") for name in english])
+        english = ["flow_mod_q35.txt", "flow_mod_q34.txt", "flow_mod_q38.txt", "flow_mod_gpt.txt", "flow_mod_gpt_t_low.txt", "flow_mod_gpt_t_high.txt", "flow_mod_g4.txt", "flow_mod_orn9.txt"]
+        extra = [f"flow_mod_{model}{suffix}.txt" for model in ("inkling", "muse")
+                 for suffix in ("", "_cz", "_8k", "_cz_8k")]
+        self.assertEqual(config["flows_models"], english + [name.replace(".txt", "_cz.txt") for name in english] + extra)
         with (
             patch.object(james, "render_flow_menu"),
             patch.object(james, "flow_list_menu") as flow_list_menu,
@@ -2142,7 +2147,7 @@ class JamesMenuTests(unittest.TestCase):
         ):
             james.show_ollama_models(config)
 
-        self.assertEqual(run.call_args.args[0], ["ollama", "list"])
+        self.assertEqual(run.call_args.args[0], james.ollama_list_command())
         self.assertIn("NAME  ID", output.getvalue())
 
     def test_setup_slash_commands_uses_language_specific_reference(self) -> None:
@@ -2874,7 +2879,7 @@ class JamesCoworkTests(unittest.TestCase):
         self.assertIn("recent runs", rendered)
         self.assertIn("setup-info", rendered)
         self.assertIn("test-model", rendered)
-        self.assertIn("off (test mode)", rendered)
+        self.assertIn("run confirmation: on", rendered)
 
     def test_cowork_menu_opens_super_with_a_fresh_session(self) -> None:
         config = james.load_james_config()
@@ -3064,7 +3069,8 @@ class JamesCoworkTests(unittest.TestCase):
             patch.object(james, "available_chat_tasks", return_value=["task_a.json", "task_b.json"]),
             redirect_stdout(output),
         ):
-            james.show_cowork_setup_info(config, session)
+            with patch.object(james, "ollama_runtime_info", return_value={"server_version": "test"}):
+                james.show_cowork_setup_info(config, session)
 
         rendered = output.getvalue()
         self.assertIn("configured-model", rendered)
@@ -3091,7 +3097,8 @@ class JamesCoworkTests(unittest.TestCase):
             patch.object(james, "available_chat_tasks", return_value=[]),
             redirect_stdout(output),
         ):
-            james.show_cowork_setup_info(config, session)
+            with patch.object(james, "ollama_runtime_info", return_value={"server_version": "test"}):
+                james.show_cowork_setup_info(config, session)
 
         catalog = output.getvalue().split("Cowork agent catalog", 1)[1].split("Chat task definitions", 1)[0]
         self.assertIn("code32:", catalog)

@@ -143,7 +143,7 @@ V [project.json](../project.json) řídí `subdir` výchozí projekt, `debug` po
 V **tool policy** vyber režim podle úlohy. Výchozí režim je `code` v třídě `CoworkSession`.
 
 - **observe** omezuje úpravy souborů a spouštění programů. Samotné nastavení nezaručuje odpojení sítě.
-- **draft** vyžaduje potvrzení zápisů. Pro potvrzení spouštění příkazů zapni také `run_confirm`.
+- **draft** od verze 0.52 vyžaduje potvrzení zápisů a příkazů i při `run_confirm: false`.
 - **code** povoluje zápis v projektu. Při současném `run_confirm: false` se příkazy mohou spustit bez dalšího dotazu.
 
 **Externí URL zadává uživatel.** Adresu vlož celou včetně protokolu, oddělenou mezerami, ideálně na konci zadání bez tečky. `http_get` a `web_fetch` ověřují přesnou shodu s aktuální zprávou. Odkazy ze stažené stránky, historie a automaticky sestavených plánů nezískají oprávnění. Přesměrování se nenásledují. Pokud server vrátí 301 nebo 302, musí uživatel zadat cílovou adresu.
@@ -232,6 +232,10 @@ python3 -B -m unittest discover -s tests -p 'test_cowork_hardware.py'
 Nakonec otevři **setup-info** a zadej rychlý test z první kapitoly. Pokud chybí model, zkontroluj `ollama list`, aktivní hardware a server. Při potížích s pamětí nejdřív sniž `agents.super.options.num_ctx`. Při chybě YAML zkontroluj PyYAML ve stejném prostředí Pythonu, ze kterého spouštíš Jamese. Automatické testy konfigurace samy neověřují běh modelu na Macu.
 
  
+V setup-info ukazuje server_version verzi běžící Ollamy. Hodnota requested_context je požadavek Jamese. Hodnota loaded_context je kapacita načteného modelu z /api/ps. Pokud model neběží, uvidíš not loaded. Pokud server údaj neposílá, uvidíš unknown. Skutečnou délku vstupu zjistíš z input_tokens v logu.
+
 ## 8. Test na Macu
+
+Měření lze spustit přímo z Flow → TEST → flow_super27_mac_256k.txt [LONG]. Předem ověř připravenost pomocí --check.
 
 [Postup a hodnocení](../proj_super27/README_cz.md) popisují automatický test 256K a [praktické zadání](../proj_super27/src_super27.txt) pro Cowork. Z kořene projektu spusť nejdřív `python3 -B run_super27_test.py --check` a potom `python3 -B run_super27_test.py --full`. Výsledky najdeš v `dest/model_tests/`.

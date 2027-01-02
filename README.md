@@ -105,8 +105,7 @@ on this Mac still need verification.
   [Czech](flows/flow_mod_muse_cz.txt) questions. These manual flows select
   `project_test_mod` and selector `mod`. All use 16K context. The `_8k`
   variants allow 8192 output tokens instead of 2048.
-- **James → mac36** offers `image_prompter_muse` (64K), `code_muse` (256K)
-  and `code_muse_1m` (1,048,576). The Inkling agents remain available.
+- **James → mac36** uses Muse for [Super agent 27](doc_ollama_james/super_agent27_cz.md) (256K) and code_muse (128K). Inkling runs code64 (256K) and image_prompter (64K). For 1M recall use the separate Flow test.
 
 **[Inkling 2 Mini](assistant/models/inkling-2-mini.md)** is a looped MoE model from Thinking Machines Lab with
 26.4B total parameters and 5.4B effective active parameters per token, text/image

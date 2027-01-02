@@ -21,13 +21,13 @@ Model není povinnou součástí MCP. MCP klient může nástroj zavolat přímo
 | Tool | [`mcp/calculate.py`](calculate.py) | Čistá funkce `calculate(a, b, operation)`. |
 | Tool | [`mcp/current_datetime.py`](current_datetime.py) | Čistá funkce `datetime()`. |
 | Sdílený katalog | [`lib/mcp_local.py`](../lib/mcp_local.py) | Validace konfigurace lokálního serveru a deklarace toolů včetně bezpečných argumentů pro `--all`. |
-| MCP klient / runner | [`cli_mcp.py`](cli_mcp.py) | Spustí server, připojí se k němu, najde a volá tooly. S `--ollama` je také prostředníkem mezi MCP a Ollamou. |
+| MCP klient / runner | [`cli_mcp.py`](../cli_mcp.py) | Spustí server, připojí se k němu, najde a volá tooly. S `--ollama` je také prostředníkem mezi MCP a Ollamou. |
 | Konfigurace Memory | [`mcp/memory_server.json`](memory_server.json) | Lokální stdio konfigurace pro referenční MCP Memory server. |
 | Konfigurace Filesystem | [`mcp/filesystem_server.json`](filesystem_server.json) | Lokální stdio konfigurace pro Filesystem server omezený na `data_mcp`. |
 | Konfigurace veřejného HTTP | [`mcp/website_spec_remote_server.json`](website_spec_remote_server.json) | Veřejný read-only Streamable HTTP server pro bezpečnou ukázku vzdáleného MCP. |
 | Testovací data | [`data_mcp/`](../data_mcp/) | Vyhrazený testovací adresář pro ukázky Filesystem a Memory MCP. |
 | Konfigurace serveru | [`mcp/mcp_config.json`](mcp_config.json) | Host, port, cesta `/mcp` a výchozí název modelu. |
-| Konfigurace projektu | [`project.json`](project.json) | Aktivní projektový adresář, logování, selektor a přepínač ukládání do DB. |
+| Konfigurace projektu | [`project.json`](../project.json) | Aktivní projektový adresář, logování, selektor a přepínač ukládání do DB. |
 
 Samotné soubory `rot13.py`, `calculate.py` a `current_datetime.py` nejsou MCP servery. Jsou to běžné Python funkce. Katalog [`lib/mcp_local.py`](../lib/mcp_local.py) určuje, které z nich jsou lokální MCP tooly a jaké mají bezpečné argumenty pro `--all`. Server z nich vytvoří veřejně volatelné MCP tooly registrací ve `wrapp_mcp_server.py`:
 
@@ -213,7 +213,7 @@ python3 cli_mcp.py --server-config mcp/memory_server.json --function create_enti
 python3 cli_mcp.py --server-config mcp/memory_server.json --function search_nodes --args '{"query":"mcp_flow_demo"}' --json --no-db
 ```
 
-Dodaná konfigurace ukládá graf do `data_mcp/memory_flow.jsonl`, nikoli do dočasné cache balíčku `npx`. Pokud `data_mcp` chybí, CLI jej při prvním spuštění vytvoří. Kompletní ukázka [`tasks_flows/flow_mcp_memory.txt`](../tasks_flows/flow_mcp_memory.txt) vytvoří malou entitu, v dalším volání ji vyhledá, v třetím ji otevře a poslední výsledek uloží přes `--out` do `memory_mcp_read.json` aktivního projektu.
+Dodaná konfigurace ukládá graf do `data_mcp/memory_flow.jsonl`, nikoli do dočasné cache balíčku `npx`. Pokud `data_mcp` chybí, CLI jej při prvním spuštění vytvoří. Kompletní ukázka [`flows/flow_mcp_memory.txt`](../flows/flow_mcp_memory.txt) vytvoří malou entitu, v dalším volání ji vyhledá, v třetím ji otevře a poslední výsledek uloží přes `--out` do `memory_mcp_read.json` aktivního projektu.
 
 #### Filesystem
 
@@ -227,7 +227,7 @@ Filesystém server dostává jako jediný povolený adresář `data_mcp` v koře
 Konfigurace Filesystem serveru má `"create_cwd": true`, takže při příštím spuštění znovu vytvoří chybějící `data_mcp`; cesta přitom musí zůstat uvnitř tohoto projektu.
 Parametr `path` je relativní vůči tomuto povolenému kořeni: použij `mcp_flow_example.txt`, nikoli `data_mcp/mcp_flow_example.txt`.
 
-Kompletní připravená ukázka je [`tasks_flows/flow_mcp_filesystem.txt`](../tasks_flows/flow_mcp_filesystem.txt). Flow vytvoří `data_mcp/mcp_flow_example.txt` přes `write_file`, načte jej přes samostatné `read_text_file` volání a uloží přečtený obsah do `filesystem_mcp_read.txt` v aktivním projektovém adresáři. Takový výstupní soubor je jednoduché, průhledné rozhraní pro další CLI modul.
+Kompletní připravená ukázka je [`flows/flow_mcp_filesystem.txt`](../flows/flow_mcp_filesystem.txt). Flow vytvoří `data_mcp/mcp_flow_example.txt` přes `write_file`, načte jej přes samostatné `read_text_file` volání a uloží přečtený obsah do `filesystem_mcp_read.txt` v aktivním projektovém adresáři. Takový výstupní soubor je jednoduché, průhledné rozhraní pro další CLI modul.
 
 #### Veřejný Streamable HTTP server
 
@@ -238,7 +238,7 @@ python3 cli_mcp.py --server-config mcp/website_spec_remote_server.json --list --
 python3 cli_mcp.py --server-config mcp/website_spec_remote_server.json --function get_categories --timeout 45 --json --no-db --out remote_mcp_categories.txt
 ```
 
-Tool `get_categories` je bezparametrový a pouze čte veřejná data. Druhý příkaz vytiskne jeden JSON objekt na stdout, nezapíše DB a současně uloží samotný textový výsledek do `remote_mcp_categories.txt` aktivního projektu. Celá ukázka je připravená v [`tasks_flows/flow_mcp_remote_http.txt`](../tasks_flows/flow_mcp_remote_http.txt).
+Tool `get_categories` je bezparametrový a pouze čte veřejná data. Druhý příkaz vytiskne jeden JSON objekt na stdout, nezapíše DB a současně uloží samotný textový výsledek do `remote_mcp_categories.txt` aktivního projektu. Celá ukázka je připravená v [`flows/flow_mcp_remote_http.txt`](../flows/flow_mcp_remote_http.txt).
 
 Jako jednoznačný vzdálený MCP „Hello World“ použijme pevné téma HTML doctype:
 
@@ -246,7 +246,7 @@ Jako jednoznačný vzdálený MCP „Hello World“ použijme pevné téma HTML 
 python3 cli_mcp.py --server-config mcp/website_spec_remote_server.json --function get_topic --args '{"slug":"doctype"}' --timeout 45 --json --no-db --out remote_mcp_hello_doctype.md
 ```
 
-Vstup je stabilní slug `doctype`; server vrátí celý veřejný text tématu a tím přímo sdělí ověřitelnou informaci, že HTML dokument začíná `<!doctype html>`. Připravený krok je v [`tasks_flows/flow_mcp_remote_http_example.txt`](../tasks_flows/flow_mcp_remote_http_example.txt). Výsledný soubor `remote_mcp_hello_doctype.md` může bez úprav načíst další CLI modul.
+Vstup je stabilní slug `doctype`; server vrátí celý veřejný text tématu a tím přímo sdělí ověřitelnou informaci, že HTML dokument začíná `<!doctype html>`. Připravený krok je v [`flows/flow_mcp_remote_http_example.txt`](../flows/flow_mcp_remote_http_example.txt). Výsledný soubor `remote_mcp_hello_doctype.md` může bez úprav načíst další CLI modul.
 
 Vzdálená konfigurace může volitelně obsahovat objekt `headers` s textovými klíči a hodnotami. V tomto prvním kroku do něj nepatří tokeny, hesla ani URL obsahující osobní údaje; pro autentizované servery nejdříve doplníme oddělené bezpečné načítání tajemství.
 
@@ -289,7 +289,7 @@ Pro jednorázové či diagnostické spuštění přidej `--no-db`; zápis se pak
 }
 ```
 
-[`project.json`](project.json) určuje například, kde bude soubor z `--out`, zda se má psát log a zda se mají zaznamenávat výsledky do DB:
+[`project.json`](../project.json) určuje například, kde bude soubor z `--out`, zda se má psát log a zda se mají zaznamenávat výsledky do DB:
 
 ```json
 {

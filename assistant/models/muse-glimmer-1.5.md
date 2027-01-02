@@ -13,7 +13,8 @@
 ## Použití v Jamesovi
 
 - V Chatu začněte příkazem [`/task task_muse.json`](../tasks/task_muse.json). Kontext je 16K a limit odpovědi 2048 tokenů. [Varianta 8K](../tasks/task_muse_8k.json) zvyšuje limit odpovědi na 8192.
-- Na Macu nabízí Cowork `image_prompter_muse` (64K), `code_muse` (256K) a `code_muse_1m` (1M).
+- Na Macu používají Muse [Super agent 27](../../doc_ollama_james/super_agent27_cz.md) (256K) a code_muse (128K). Pro 1M je k dispozici úloha Chatu a test ve Flow.
+
 - Ve Flow → TEST začněte [krátkým testem](../../flows/flow_muse_16k_smoke.txt) a [celou sadou](../../flows/flow_muse_16k_full.txt). Pak zkuste vyhledat údaj v archivu při [64K](../../flows/flow_muse_64k_recall.txt), [256K](../../flows/flow_muse_256k_recall.txt) a [1M](../../flows/flow_muse_1m_recall.txt). Skutečnou délku vstupu najdete v `results[].raw.prompt_eval_count` v reportu `dest/model_tests/<čas>/report.json`.
 
 Velikost okna v názvu testu je požadovaná hodnota. Praktický limit na Macu M5 Max zatím nemáme změřený.

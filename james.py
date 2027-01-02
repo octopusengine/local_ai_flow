@@ -42,7 +42,7 @@ except ModuleNotFoundError as error:
     )
     raise SystemExit(1) from error
 
-__version__ = "0.51"
+__version__ = "0.52"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 JAMES_DIRECTORY = PROJECT_ROOT / "james"
@@ -248,6 +248,10 @@ class CoworkSession:
     max_steps: int | None = None
 
     rag_profile: DatabaseProfile | None = None
+
+    @property
+    def confirm_runs(self) -> bool:
+        return self.policy is ToolPolicy.DRAFT or self.run_confirm
 
     def step_limit(self) -> int:
         return self.max_steps if self.max_steps is not None else load_max_steps(AGENT_CONFIG_PATH)
@@ -1548,9 +1552,24 @@ def render_page_header(
         details = f"| project: {terminal.color('yellow', project)} | model: {terminal.color('yellow', chat_model or '?')} | ctx: {context}"
         if chat_rag is not None:
             details += f" | RAG: {chat_rag.path.stem}"
-        if cowork_session is not None:
-            details += f" | st: {terminal.color('yellow', str(cowork_session.step_limit()))}"
-        print(details)
+        if cowork_session is None:
+            print(details)
+        else:
+            session = cowork_session
+            opts = session.agent_options or {}
+            profile = cowork_schema_profile(session)
+            try:
+                count = len(load_tool_schema(AGENT_TOOL_SCHEMA_PATH, profile))
+            except ValueError:
+                count = "?"
+            rag = session.rag_profile.name if session.rag_profile else "off"
+            output = opts.get("num_predict")
+            limit = f"{output // 1024}K" if output and output % 1024 == 0 else str(output or "?")
+            print(f"| project: {terminal.color('yellow', project)}")
+            badge = " [tools]" if session.model_tools_supported is True else ""
+            print(f"| {session.agent_label} | model: {terminal.color('yellow', session.model)}{badge}")
+            print(f"| ctx: {context} | out: {limit} | think: {session.think or 'off'} | st: {session.step_limit()}")
+            print(f"| tools: {count} ({profile}) | RAG: {rag} | policy: {session.policy.value}")
         return
     location_text = " | ".join(item for item in location if item)
     header = (
@@ -1646,12 +1665,13 @@ def render_main_menu(config: dict[str, Any]) -> None:
     )
     divider = terminal.color("bright_black", "|")
     columns_indent = " " * max(0, len(MENU_INDENT) - 3)
+    footer_width = max(14, int(config["width"]) - len(columns_indent) - 3 * (12 + 3))
     for first, second, third, footer in main_menu_rows:
         menu_columns = (render_menu_label(*first, width=12), render_menu_label(*second, width=12), render_menu_label(*third, width=12))
         if isinstance(footer, tuple):
-            fourth_column = render_menu_label(*footer, width=13)
+            fourth_column = render_menu_label(*footer, width=footer_width)
         else:
-            fourth_column = terminal.color("bright_black", footer.ljust(13))
+            fourth_column = terminal.color("bright_black", footer.ljust(footer_width))
         print(f"{columns_indent}{f' {divider} '.join((*menu_columns, fourth_column))}")
     print()
     print(separator)
@@ -1957,6 +1977,39 @@ def slash_commands_document_path(config: dict[str, Any]) -> Path:
     return SC_COMMANDS_CZ_PATH if config["language"] == "cz" else SC_COMMANDS_DEFAULT_PATH
 
 
+def ollama_list_command() -> list[str]:
+    """Use the Windows per-user installation if the CLI is outside PATH."""
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        import shutil
+        local = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Ollama" / "ollama.exe"
+        if not shutil.which("ollama") and os.path.isfile(local):
+            return [str(local), "list"]
+    return ["ollama", "list"]
+
+
+def ollama_runtime_info(model: str) -> dict[str, object]:
+    """Read server metadata only on setup-info. Older servers may omit context_length."""
+    result = {"server_version": "unknown", "loaded_context": "unknown"}
+    try:
+        base = json.loads(OLLAMA_CONFIG_PATH.read_text(encoding="utf-8-sig"))["url"].rstrip("/")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return result
+    for endpoint in ("version", "ps"):
+        try:
+            response = requests.get(f"{base}/api/{endpoint}", timeout=(1, 2), allow_redirects=False)
+            response.raise_for_status()
+            data = response.json()
+            if endpoint == "version":
+                result["server_version"] = data.get("version") or "unknown"
+            elif isinstance(data.get("models"), list):
+                match = next((row for row in data["models"] if isinstance(row, dict)
+                              and model in (row.get("name"), row.get("model"))), None)
+                result["loaded_context"] = (match.get("context_length") or "unknown") if match else "not loaded"
+        except (requests.RequestException, ValueError, AttributeError):
+            continue
+    return result
+
+
 def show_ollama_models(config: dict[str, Any]) -> None:
     """Display the locally installed models reported by ``ollama list``."""
 
@@ -1967,7 +2020,7 @@ def show_ollama_models(config: dict[str, Any]) -> None:
     print()
     try:
         result = subprocess.run(
-            ["ollama", "list"],
+            ollama_list_command(),
             cwd=PROJECT_ROOT,
             check=False,
             capture_output=True,
@@ -2058,14 +2111,8 @@ def render_cowork_code_menu(config: dict[str, Any], session: CoworkSession, sele
         labels += ("select RAG (" + (session.rag_profile.name if session.rag_profile else "off") + ")",)
     clear_screen()
     render_page_header(config, "cowork", session.agent_id, cowork_session=session)
-    render_section_header(width, f"COWORK · AGENT · {session.agent_label.upper()}", config)
-    print(f"{terminal.color('bright_black', 'agent:')} {terminal.color('cyan', session.agent_id)} — {session.agent_label}")
-    print(f"{terminal.color('bright_black', 'project:')} {terminal.color('cyan', cowork_project_label(session.project_directory))}")
-    model_note = " [ tools ]" if session.model_tools_supported is True else ""
-    print(f"{terminal.color('bright_black', 'model:')} {terminal.color('cyan', session.model)}{model_note}")
-    confirmation = "on" if session.run_confirm else "off (test mode)"
-    schema_profile = cowork_schema_profile(session)
-    print(f"{terminal.color('bright_black', 'policy:')} {terminal.color('cyan', session.policy.value)} | run confirmation: {confirmation} | schema: {schema_profile}")
+    confirmation = "on" if session.confirm_runs else "off (test mode)"
+    print(f"| agent: {session.agent_id} | run confirmation: {confirmation}")
     print("-" * width)
     for index, label in enumerate(labels):
         marker = "> " if index == selected_index else "  "
@@ -2080,7 +2127,7 @@ def installed_ollama_models() -> list[str]:
     """Return names from ``ollama list`` without assuming a specific model family."""
     try:
         result = subprocess.run(
-            ["ollama", "list"], cwd=PROJECT_ROOT, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
+            ollama_list_command(), cwd=PROJECT_ROOT, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
     except OSError as error:
         raise ValueError(f"Could not run 'ollama list': {error}") from error
@@ -2311,6 +2358,7 @@ def run_cowork_prompt(
     scope = ProjectToolScope(session.project_directory)
     effective_policy = policy_override or session.policy
     run = AgentRun(session.model, scope.root, effective_policy, prompt)
+    confirm_runs = effective_policy is ToolPolicy.DRAFT or session.run_confirm
     schema_profile = cowork_schema_profile(session)
     max_steps = session.step_limit()
     session_info_provider = lambda: format_session_info(
@@ -2318,14 +2366,14 @@ def run_cowork_prompt(
         schema_profile=schema_profile,
         options=agent_options,
         max_steps=max_steps,
-        run_confirm=session.run_confirm,
+        run_confirm=confirm_runs,
         auto_continue=session.auto_continue,
         review_enabled=session.review_enabled,
     )
     available_tools = build_file_tools(
         scope,
         effective_policy,
-        run_confirm=None if session.run_confirm else lambda _message: True,
+        run_confirm=None if confirm_runs else lambda _message: True,
         on_artifact=run.artifacts.add,
         session_info_provider=session_info_provider,
         max_tool_output_characters=session.max_tool_output_characters,
@@ -2396,7 +2444,7 @@ def run_cowork_prompt(
                 project_root=PROJECT_ROOT,
                 selector=session.db_selector,
                 instruction=system_instruction,
-                run_confirm=session.run_confirm,
+                run_confirm=confirm_runs,
                 task=task or f"cowork_{session.agent_id}",
                 agent_id=session.agent_id,
             )
@@ -2537,12 +2585,14 @@ def show_cowork_setup_info(config: dict[str, Any], session: CoworkSession) -> No
             "database_path": str(main_database_file(config)),
             "database_task": f"cowork_{session.agent_id}",
             "rag": session.rag_profile.name if session.rag_profile else None,
+            "requested_context": (session.agent_options or {}).get("num_ctx"),
+            **ollama_runtime_info(session.model),
             "model": session.model,
             "system_prompt_files": [path.name for path in session.system_prompt_paths or ()],
             "max_steps": session.step_limit(),
             "tool_schema_profile": cowork_schema_profile(session),
             "default_tool_schema_profile": schema_profile,
-            "run_confirm": session.run_confirm,
+            "run_confirm": session.confirm_runs,
             "log": session.log_enabled,
             "auto_continue": session.auto_continue,
             "review": session.review_enabled,
@@ -3223,7 +3273,7 @@ def ingest_new_wiki(config: dict[str, Any]) -> None:
         pause()
         return
 
-    command = [sys.executable, str(VECTOR_SCRIPT_PATH), "ingest-wiki", requested_profile.name, "--embed"]
+    command = [sys.executable, str(VECTOR_SCRIPT_PATH), "--warn-web", "ingest-wiki", requested_profile.name, "--embed"]
     existing_profile = profiles.get(requested_profile.name)
     if existing_profile is not None:
         state = "exists" if existing_profile.path.is_file() else "is missing and will be created"
@@ -3238,7 +3288,9 @@ def ingest_new_wiki(config: dict[str, Any]) -> None:
 
     result = subprocess.run(command, cwd=PROJECT_ROOT, check=False)
     print()
-    if result.returncode:
+    if result.returncode == 3:
+        terminal.y("Wiki ingest completed with warnings. See unavailable web sources above. Wiki selected as main_db.")
+    elif result.returncode:
         terminal.r(f"Ingest failed (exit code {result.returncode}).")
     else:
         terminal.g("Wiki ingest completed and selected as main_db.")
@@ -4533,7 +4585,8 @@ def render_flow_list_menu(config: dict[str, Any], flow_key: str, title: str, sel
     print()
     for index, flow_name in enumerate(flows):
         marker = "> " if index == selected_index else "  "
-        text = terminal.style(flow_name, fg="yellow", bold=True) if index == selected_index else flow_name
+        label = flow_name + (" [LONG]" if flow_name == "flow_super27_mac_256k.txt" else "")
+        text = terminal.style(label, fg="yellow", bold=True) if index == selected_index else label
         print(f"{MENU_INDENT}{marker}{text}")
     print()
     info_key = terminal.style("i", fg="yellow", bold=True)
@@ -5811,7 +5864,7 @@ def render_chat_models(active_model: str) -> None:
 
     try:
         result = subprocess.run(
-            ["ollama", "list"],
+            ollama_list_command(),
             cwd=PROJECT_ROOT,
             check=False,
             capture_output=True,

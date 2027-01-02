@@ -49,12 +49,8 @@ The subsequent review receives the same thinking setting as the main run.
 
 - **Light AGENT session** is intended for short local assistance with a small,
   general-purpose tool set.
-- **Coding session** uses the extended tool set for project analysis, edits,
-  and local verification. **Coding session 32** uses the same model and tools
-  with a 32K context window and its own instructions in
-  [cowork_coding32.md](cowork_coding32.md). **Coding session 64** uses those
-  instructions and tools with a 256K context window and a 32K output limit.
-  The existing menu label and profile ID `code64` are retained.
+- **Coding session** uses extended tools for project analysis, edits and verification. On mac36 code uses GPT-OSS (16K), code32 uses Qwen (32K) and code64 uses Inkling (256K context, 32K output) with extended_plus. Both code32 and code64 use [cowork_coding32.md](cowork_coding32.md).
+
   **Coding session 128** uses a 128K window. All four coding sessions read
   `coding_instructions` from the selected hardware profile in `james/james.json`.
   `compact` (default) uses the catalog prompt. `extended` appends
@@ -106,7 +102,7 @@ independent: it only chooses non-friend public authors observed by
 
 The exact tool definitions and profile membership are the source of truth in
 [assistant/tools/tool_schema.json](../assistant/tools/tool_schema.json). The
-runtime implementation is [lib/wrapp_agent.py](../lib/wrapp_agent.py).
+runtime combines [core tools](../lib/wrapp_agent.py), [web and system tools](../lib/extended_plus.py) and [Super tools](../lib/super_tools.py). Draft always asks before writes and commands.
 
 ## Agent loop
 
@@ -201,7 +197,7 @@ subresources or plan-generated URL permissions. Limit 512 KiB, ports 80/443.
 Existing local command execution is not a network sandbox.
 
 ### Super agent 27
-The first Cowork entry (super) uses the full tool catalog. On mac36 it uses
+The first Cowork entry (super) uses all 40 tools. Choose select RAG or /rag to search a local wiki. On mac36 it uses
 [Muse Glimmer](../doc_ollama_james/super_agent27_cz.md), 256K context, 32K output, high thinking and 128 steps.
 Other hardware uses its configured default model. Model support varies.
 The inspect_data tool reads local UTF-8 data and SVG up to 2 MB. For YAML

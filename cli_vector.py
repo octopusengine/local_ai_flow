@@ -156,6 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--svg-k", type=positive_integer, default=5, help="chunks in the SVG map (default: %(default)s)")
     parser.add_argument("--svg-out", type=Path, default=Path("rag.svg"), help="SVG file inside the active project (default: %(default)s)")
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    parser.add_argument("--warn-web", action="store_true", help="ingest-wiki returns 3 on success with unavailable web sources")
     commands = parser.add_subparsers(dest="command", title="commands")
     commands.add_parser("init", help="create the selected database and its relational/FTS schema")
 
@@ -202,7 +203,13 @@ def _print(value: object, as_json: bool) -> None:
         print(json.dumps(value, ensure_ascii=False, indent=2))
     elif isinstance(value, dict):
         for key, item in value.items():
-            print(f"{key}: {item}")
+            if key == "web_failures":
+                print(f"Unavailable web sources ({len(item)}):")
+                for i, failure in enumerate(item, 1):
+                    print(f"  {i}. {failure['name']} - {failure['url']}")
+                    print(f"     {failure['action']}: {failure['reason']}")
+            else:
+                print(f"{key}: {item}")
     else:
         print(value)
 
@@ -335,6 +342,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     overwrite=arguments.overwrite,
                     on_embedding_start=None if embedder is None else progress.start,
                     on_local_result=None if arguments.json else _local_result_notice,
+                    web_timeout_seconds=config["web_timeout_seconds"],
                     web_src_file=None if arguments.no_web else config["web_src_file"],
                     on_web_fetch=None if arguments.json or arguments.no_web else _web_fetch_notice,
                     on_web_result=None if arguments.json or arguments.no_web else _web_result_notice,
@@ -344,7 +352,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 connection.close()
             selected = set_main_db(config_path, PROJECT_DIR, profile.name) if profile.name in profiles else register_database_profile(config_path, PROJECT_DIR, profile.name)
             _print({"main_db": selected.name, "database": str(selected.path), "source_group": selected.source_group, "profile_action": "updated" if profile.name in profiles else "created", "embedding_status": embedding_status, **result}, arguments.json)
-            return 0
+            return 3 if arguments.warn_web and result["web_failed"] else 0
         profile = select_profile(profiles, arguments.db, config["main_db"])
         connection = open_database(profile.path)
         try:
@@ -384,6 +392,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         overwrite=arguments.overwrite,
                         on_embedding_start=None if arguments.no_embed else progress.start,
                         on_local_result=None if arguments.json else _local_result_notice,
+                        web_timeout_seconds=config["web_timeout_seconds"],
                         web_src_file=None if arguments.no_web else config["web_src_file"],
                         on_web_fetch=None if arguments.json or arguments.no_web else _web_fetch_notice,
                         on_web_result=None if arguments.json or arguments.no_web else _web_result_notice,

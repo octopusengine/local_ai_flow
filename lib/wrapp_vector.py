@@ -121,6 +121,9 @@ def load_config(path: Path, project_root: Path) -> tuple[dict[str, Any], dict[st
     if not isinstance(web_src_file, str) or not web_src_file.strip():
         raise VectorError("web_src_file must be non-empty text when configured.")
     raw["web_src_file"] = web_src_file.strip()
+    timeout = raw.setdefault("web_timeout_seconds", WEB_TIMEOUT_SECONDS)
+    if type(timeout) is not int or timeout <= 0:
+        raise VectorError("web_timeout_seconds must be a positive integer in seconds.")
 
     _, catalog = _load_catalog(raw, project_root)
 
@@ -343,13 +346,13 @@ def web_sources(source_root: Path, source_group: str, manifest_name: str) -> lis
     return sources
 
 
-def _web_source_text(source: WebSource) -> str:
+def _web_source_text(source: WebSource, timeout_seconds: int = WEB_TIMEOUT_SECONDS) -> str:
     """Fetch and turn one declared HTML page into clean, attributable body text."""
 
     try:
         document = fetch_url_text(
             source.url,
-            timeout_seconds=WEB_TIMEOUT_SECONDS,
+            timeout_seconds=timeout_seconds,
             user_agent=WEB_USER_AGENT,
         )
         visible_text = html_to_text(document)
@@ -529,9 +532,11 @@ def ingest(
     on_embedding_start: Callable[[str, int], None] | None = None,
     on_local_result: Callable[[str, str], None] | None = None,
     web_src_file: str | None = None,
+    web_timeout_seconds: int = WEB_TIMEOUT_SECONDS,
     on_web_fetch: Callable[[WebSource], None] | None = None,
     on_web_result: Callable[[WebSource, str], None] | None = None,
-) -> dict[str, int]:
+    _previous_index: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
     """Embed changed local files and optional sequential web pages in one group."""
 
     if overwrite:
@@ -540,25 +545,23 @@ def ingest(
         # Build and validate independently. SQLite backup publishes the complete
         # database in a destination transaction, preserving it on build failure.
         with tempfile.TemporaryDirectory(prefix="rag-rebuild-") as directory:
-            failures: list[str] = []
-
-            def report_web(source: WebSource, message: str) -> None:
-                if message.startswith("failed:"):
-                    failures.append(f"{source.name} ({source.url}) {message}")
-                if on_web_result is not None:
-                    on_web_result(source, message)
-
             staged = open_database(Path(directory) / "index.db")
             try:
                 result = ingest(
                     staged, source_root, source_group, embedding_model, embed,
                     chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                     on_embedding_start=on_embedding_start, on_local_result=on_local_result,
-                    web_src_file=web_src_file, on_web_fetch=on_web_fetch, on_web_result=report_web,
+                    web_src_file=web_src_file, on_web_fetch=on_web_fetch, on_web_result=on_web_result,
+                    web_timeout_seconds=web_timeout_seconds,
+                    _previous_index=connection,
                 )
                 problems = verify(staged)
-                if result["web_failed"] or problems:
-                    details = failures + [f"Index verification: {item}" for item in problems]
+                if result["web_failed"] and not staged.execute("SELECT 1 FROM chunks LIMIT 1").fetchone():
+                    problems.append("No usable content from any source.")
+                if problems:
+                    details = [f"Index verification: {item}" for item in problems]
+                    details.extend(f"{f['name']} ({f['url']}): {f['reason']}"
+                                   for f in result.get("web_failures", []))
                     raise VectorError(
                         f"Rebuild not published: {source_group}, web failures={result['web_failed']}. "
                         "No new index installed. Any previous index was preserved.\n"
@@ -576,6 +579,8 @@ def ingest(
     index_config = json.dumps([1, chunk_size, chunk_overlap])
     seen: set[str] = set()
     backfill: set[str] = set()
+    cached_configs = {}
+    failures: list[dict[str, str]] = []
     counts = {"local_files": 0, "web_pages": 0, "web_failed": 0, "chunks": 0, "skipped": 0, "removed": 0}
 
     def unchanged(existing: sqlite3.Row | None, checksum: str) -> bool:
@@ -618,11 +623,33 @@ def ingest(
             if on_web_fetch is not None:
                 on_web_fetch(source)
             try:
-                text = _web_source_text(source)
+                text = _web_source_text(source, web_timeout_seconds)
             except VectorError as error:
                 counts["web_failed"] += 1
+                # A rebuild starts empty. Recover only the exact same named URL,
+                # re-embedding its old chunks with the current model if requested.
+                previous = _previous_index if _previous_index is not None else connection
+                old = previous.execute(
+                    "SELECT id, source_hash, index_config FROM sources WHERE relative_path = ? AND source_type = 'web'",
+                    (relative_path,),
+                ).fetchone()
+                retained = old is not None
+                if old is not None and _previous_index is not None:
+                    cached = [Chunk(*row) for row in previous.execute(
+                        "SELECT content, chunk_index, char_start, char_end, page_number FROM chunks "
+                        "WHERE source_id = ? ORDER BY chunk_index", (old["id"],))]
+                    retained = bool(cached)
+                    if cached:
+                        prepared.append((relative_path, old["source_hash"], "web", None, cached))
+                        cached_configs[relative_path] = old["index_config"]
+                if retained:
+                    counts["web_retained"] = counts.get("web_retained", 0) + 1
+                else:
+                    counts["skipped"] += 1
+                action = "kept previous content" if retained else "skipped"
+                failures.append(dict(name=source.name, url=source.url, reason=str(error), action=action))
                 if on_web_result is not None:
-                    on_web_result(source, f"failed: {error}")
+                    on_web_result(source, f"unavailable; {action}; continuing. {error}")
                 continue
             checksum = _text_hash(text)
             existing = connection.execute("SELECT * FROM sources WHERE relative_path = ?", (relative_path,)).fetchone()
@@ -685,7 +712,8 @@ def ingest(
                     (relative_path, checksum, source_group, source_type),
                 )
                 source_id = int(cursor.lastrowid)
-            connection.execute("UPDATE sources SET index_config = ? WHERE id = ?", (index_config, source_id))
+            connection.execute("UPDATE sources SET index_config = ? WHERE id = ?",
+                               (cached_configs.get(relative_path, index_config), source_id))
             for chunk_index, chunk in enumerate(chunks):
                 cursor = connection.execute(
                     "INSERT INTO chunks(source_id, chunk_index, content, char_start, char_end, page_number) VALUES (?, ?, ?, ?, ?, ?)",
@@ -710,7 +738,7 @@ def ingest(
                 connection.execute("DELETE FROM sources WHERE id = ?", (row["id"],))
                 counts["removed"] += 1
         _refresh_embedding_status(connection)
-    return counts
+    return {**counts, "web_failures": failures} if failures else counts
 
 
 def validate_embedding_model(connection: sqlite3.Connection, model: str) -> str:

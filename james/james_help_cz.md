@@ -81,6 +81,12 @@ historické chyby ani jazykové nedostatky překladu. Viz
 
 ## Cowork
 
+**Super agent 27** otevřete z hlavní nabídky přes w → Enter. Na mac36 má Muse 256K, 128 kroků a 40 nástrojů. V setup-info porovnejte požadované okno (requested_context) s načteným oknem (loaded_context) a verzí serveru (server_version). Počet tokenů ve zprávě ukazuje log jako input_tokens.
+
+V select RAG vyberte lokální wiki. V konverzaci funguje /rag, /rag default, /rag btc_cz a /rag off. Změna wiki zahájí novou konverzaci. Chat si drží vlastní výběr. Nástroj rag_search vyhledává přes FTS5 a vrací soubor, případnou stránku a úsek.
+
+Režim draft vyžaduje potvrzení zápisů a příkazů i při run_confirm=false. V code se příkazy řídí run_confirm. Super a na Macu také code64 nabízejí http_get a web_fetch pouze pro přesné URL z aktuální zprávy. Lokální test prohlížeče používá server projektu. [Podrobný návod](../doc_ollama_james/super_agent27_cz.md)
+
 V profilu `mac36` nabízí Muse agenta `code_muse` (Coding session 128, 128K).
 Agent image prompter s výchozími modely používá 16K na CPU 16 GB, 32K na CPU 32 GB a 64K na Macu 36 GB. Při změně modelu se kontext znovu nastaví podle `image_prompter_contexts` (jinak 16K).
 Inkling zůstává u `code64` (256K) a `image_prompter` (64K).
@@ -115,6 +121,8 @@ Chybové běhy se při zapnutém logování zapíší do logu, nikoli jako dokon
 Starší záznamy `cowork_code` zůstávají beze změny a mohou zahrnovat jiné agenty.
 
 ## Logování Cowork
+
+Pokud Ollama pošle měření, log uvádí load_seconds pro načtení modelu a prompt_eval_seconds pro zpracování nové části vstupu. Oba časy jsou v sekundách.
 
 Každý profil v `agent/agents.json` má výchozí `"log": true`. Agent průběžně
 připojuje čitelný text bez terminálových barev do `log.txt` v pracovním adresáři
@@ -162,12 +170,16 @@ Samotný výpis modelů nevytváří DB záznam výsledku inference.
 
 ## Flow
 
+Ve Flow → TEST položka flow_super27_mac_256k.txt [LONG] spustí dlouhé měření na Macu. Vyžaduje Muse a index btc_cz. [Postup](../proj_super27/README_cz.md)
+
 Šipkami vyberte kategorii a flow, Enter jej spustí.
 Klávesa `i` v seznamu zobrazí obsah vybraného flow před spuštěním.
 Kategorie zahrnují Test, Models, Single, Code, Batch, Media, MCP a rag_wiki.
 Flows mohou měnit aktivní projekt nebo zapisovat výstupy; zkontrolujte jejich kroky.
 
 ## Database a RAG
+
+V cli_vector.json nastavte web_timeout_seconds (výchozí 20). Při nedostupnosti stránky se vypíše URL a důvod. Žluté varování znamená dokončený import s výpadky. [Obnova indexu](../rag_wiki/cli_vector_cz.md)
 
 Database vypisuje uložené úlohy a odpovědi, otevírá záznamy podle ID,
 filtruje je a umožňuje hodnocení i mazání. Akci vyberte šipkami a Enter.

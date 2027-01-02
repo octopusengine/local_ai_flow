@@ -16,7 +16,8 @@
     "flow_muse_64k_recall.txt",
     "flow_muse_256k_recall.txt",
     "flow_test_3models_mac_16k_cz.txt",
-    "flow_muse_1m_recall.txt"
+    "flow_muse_1m_recall.txt",
+    "flow_super27_mac_256k.txt"
   ],
   "flows_models": [
     "flow_mod_q35.txt",

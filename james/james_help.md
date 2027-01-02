@@ -81,6 +81,12 @@ and the [Ollama model](https://ollama.com/library/inkling-2-mini:26b-a5b-nvfp4).
 
 ## Cowork
 
+Open **Super agent 27** with w → Enter. On mac36 it uses Muse 256K, 128 steps and 40 tools. In setup-info compare requested_context, loaded_context and server_version. The log shows actual prompt tokens as input_tokens.
+
+Use select RAG to choose a local wiki. In conversation use /rag, /rag default, /rag btc_cz or /rag off. Changing the wiki starts a fresh conversation. Chat has its own selection. The rag_search tool uses FTS5 and returns the source, page if present and chunk.
+
+Draft confirms writes and commands even with run_confirm=false. Code follows run_confirm for commands. Super and Mac code64 provide http_get and web_fetch only for exact URLs in the current request. Browser tests use the local project server. [Czech guide](../doc_ollama_james/super_agent27_cz.md)
+
 On `mac36`, Muse powers `code_muse` (Coding session 128, 128K). Inkling remains assigned to
 `code64` (256K) and `image_prompter` (64K). The image prompter uses 16K on CPU 16 GB, 32K on CPU 32 GB and 64K on Mac 36 GB with the default models. Changing models applies `image_prompter_contexts` again (fallback 16K). Agents without a
 `cowork_models` entry use the hardware profile's model, as on CPU.
@@ -141,12 +147,16 @@ and model `laya:<checkpoint>`. Listing models creates no inference-result DB rec
 
 ## Flow
 
+Flow → TEST includes flow_super27_mac_256k.txt [LONG]. This long Mac benchmark requires Muse and the btc_cz index. [Czech instructions](../proj_super27/README_cz.md)
+
 Choose a category and flow with Up/Down, then Enter to run it.
 Press `i` in a flow list to inspect the selected flow before running it.
 Categories include Test, Models, Single, Code, Batch, Media, MCP, and rag_wiki.
 Flows may change the active project or write outputs; check their steps.
 
 ## Database and RAG
+
+Set web_timeout_seconds in cli_vector.json (default 20). Failed pages are listed with their URLs and reasons. Yellow indicates a completed import with warnings. [Index rebuilds](../rag_wiki/cli_vector.md)
 
 Database lists saved tasks and answers, opens records by ID, filters them,
 and supports ratings and deletion. Use Up/Down and Enter to select an action.
@@ -156,6 +166,8 @@ RAG manages local knowledge-base profiles and ingestion. After building a
 base, select it in Chat with `/rag NAME`; `/rag off` disconnects it.
 
 ## Cowork logging
+
+When Ollama provides timings, load_seconds measures model loading and prompt_eval_seconds measures processing of uncached input. Both values are in seconds.
 
 Each profile in `agent/agents.json` defaults to `"log": true`. Agent events
 are appended immediately to the active session project's `log.txt` as readable

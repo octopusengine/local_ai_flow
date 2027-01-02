@@ -140,11 +140,9 @@ embedding: btc_cz: 48/188 chunks (26 %), elapsed 22 s, ETA 64 s
 | Kontrola vybraných souborů/chunků bez zápisu | `python cli_vector.py --db btc_cz ingest --dry-run` |
 
 Běžný `ingest` zpracuje pouze změny. `--reindex` nahradí chunky a vektory i
-pro soubor se stejným hashem. `--overwrite` je destruktivní: nejdříve smaže
-všechny indexované zdroje (včetně těch, které už ve `src` nejsou), potom načte
-jen aktuální lokální i webové podklady. Ani jedna volba nepatří do dotazovacího
-flow. Změna embedding modelu vyžaduje novou DB, aby se nemíchaly vektory
-odlišných modelů nebo dimenzí.
+pro soubor se stejným hashem. Volba --overwrite vytvoří dočasný index a po ověření nahradí původní databázi. Zdroje odebrané z konfigurace mohou zmizet. Pokud selže web a nezůstane žádný použitelný úsek, původní index se zachová.
+
+V cli_vector.json nastavte web_timeout_seconds na kladný celý počet sekund (výchozí 20 na síťovou operaci). Nedostupná URL nezastaví zpracování dalších zdrojů. Při shodě skupiny, názvu a URL lze zachovat starší obsah. Souhrn obsahuje web_failed a při použití starší verze web_retained. Při chybách vypíše web_failures s URL, důvodem a provedenou akcí. skipped zahrnuje i nezměněné zdroje. James zobrazuje dokončení s varováním žlutě. Přímé CLI zachovává návratový kód 0 pro úspěch s výpadky, při --warn-web před ingest-wiki vrátí 3.
 
 ## Příklady hledání
 

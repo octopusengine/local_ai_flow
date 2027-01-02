@@ -180,7 +180,7 @@ def run_request(
         scope,
         policy,
         # ``run_confirm: false`` is useful during controlled local test runs.
-        # It changes only shell-command confirmation; Draft writes still ask.
+        # Draft requires confirmation for both writes and commands.
         run_confirm=None if run_confirm else lambda _message: True,
         on_artifact=run.artifacts.add,
         session_info_provider=session_info_provider,
@@ -240,6 +240,7 @@ def run_interactive_agent(
 ) -> int:
     """Prepare shared resources and process one or more stdin requests."""
     scope = ProjectToolScope(project_directory)
+    confirm_runs = arguments.policy == ToolPolicy.DRAFT.value or bool(agent_config["run_confirm"])
     schema_profile = tool_schema_profile(agent_config)
     tool_schema = load_tool_schema(TOOL_SCHEMA_PATH, schema_profile)
     api = ollama_api(config_path=OLLAMA_CONFIG_PATH, debug_enabled=project_debug, time_trace=True)
@@ -258,7 +259,7 @@ def run_interactive_agent(
             api=api,
             tool_schema=tool_schema,
             timeout_seconds=timeout_seconds,
-            run_confirm=bool(agent_config["run_confirm"]),
+            run_confirm=confirm_runs,
             agent_options=agent_options,
             auto_continue=bool(agent_config["auto_continue"]),
             review_enabled=bool(agent_config["review"]),
@@ -273,7 +274,7 @@ def run_interactive_agent(
                 project_root=PROJECT_ROOT,
                 selector=str(agent_config["selector"]),
                 instruction=SYSTEM_PROMPT,
-                run_confirm=bool(agent_config["run_confirm"]),
+                run_confirm=confirm_runs,
             )
             print(f"Agent run recorded in data/tasks.db: {uid}")
         print_run(run)
@@ -298,7 +299,7 @@ def run_interactive_agent(
                 api=api,
                 tool_schema=tool_schema,
                 timeout_seconds=timeout_seconds,
-                run_confirm=bool(agent_config["run_confirm"]),
+                run_confirm=confirm_runs,
                 agent_options=agent_options,
                 auto_continue=bool(agent_config["auto_continue"]),
                 review_enabled=bool(agent_config["review"]),
@@ -313,7 +314,7 @@ def run_interactive_agent(
                     project_root=PROJECT_ROOT,
                     selector=str(agent_config["selector"]),
                     instruction=SYSTEM_PROMPT,
-                    run_confirm=bool(agent_config["run_confirm"]),
+                    run_confirm=confirm_runs,
                 )
                 print(f"Agent run recorded in data/tasks.db: {uid}")
         except RuntimeError as error:

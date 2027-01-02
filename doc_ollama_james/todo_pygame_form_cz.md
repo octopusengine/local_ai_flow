@@ -18,7 +18,7 @@ Aktuální implementace a místa napojení:
 - [lib/wrapp_agent.py](../lib/wrapp_agent.py) – implementace nástrojů, agentní smyčka a review.
 - [assistant/tools/tool_schema.json](../assistant/tools/tool_schema.json) – parametry nástrojů a profily dostupnosti.
 - [agent/agents.json](../agent/agents.json) – modely, generovací parametry a výběr nástrojů.
-- [agent/cowork_coding.txt](../agent/cowork_coding.txt) – společné instrukce Coding agenta.
+- [agent/cowork_coding.md](../agent/cowork_coding.md) – společné instrukce Coding agenta.
 - [agent/README.md](../agent/README.md) – dokumentace agentních relací.
 - [tests/test_wrapp_agent.py](../tests/test_wrapp_agent.py) – testy wrapperu.
 

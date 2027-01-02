@@ -674,7 +674,7 @@ def build_file_tools(
     if isinstance(max_tool_output_characters, bool) or not isinstance(max_tool_output_characters, int) or max_tool_output_characters < 1:
         raise ValueError("max_tool_output_characters must be a positive integer")
     ask = confirm or (lambda message: input(f"{message} [y/N] ").strip().lower() == "y")
-    ask_run = run_confirm or ask
+    ask_run = ask if policy is ToolPolicy.DRAFT else (run_confirm or ask)
 
     def list_files(path: str = ".") -> str:
         directory = scope.resolve(path)
@@ -1242,6 +1242,8 @@ def build_file_tools(
         executable = next((browsers[name] for name in ("msedge", "google-chrome", "chrome", "chromium", "chromium-browser") if name in browsers), None)
         if executable is None:
             return "No supported Chromium-family browser was found in PATH; browser_test was not run."
+        if policy is ToolPolicy.DRAFT and not _confirm_or_decline(ask_run, f"Test {url} in Chromium?"):
+            return "The user declined to run the browser test."
         try:
             with tempfile.TemporaryDirectory(prefix="agent-browser-") as profile_directory:
                 result = subprocess.run(
@@ -1381,11 +1383,17 @@ class AgentEngine:
         def count(name: str) -> int | None:
             value = response.get(name)
             return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+        timings = {}
+        for field, label in (("load_duration", "load_seconds"), ("prompt_eval_duration", "prompt_eval_seconds")):
+            ns = count(field)
+            if ns is not None:
+                timings[label] = round(ns / 1_000_000_000, 4)
         generated = count("eval_count")
         duration = count("eval_duration")
         return {
             "input_tokens": count("prompt_eval_count") if count("prompt_eval_count") is not None else "unavailable",
             "output_tokens": generated if generated is not None else "unavailable",
+            **timings,
             "generation_tokens/sec": round(generated * 1_000_000_000 / duration, 2)
                 if generated is not None and duration else "unavailable",
         }
@@ -1498,7 +1506,7 @@ class AgentEngine:
                 raise RuntimeError("Ollama returned an invalid streaming response chunk.")
             if chunk.get("error"):
                 raise RuntimeError(f"Ollama model {self.model}: {str(chunk['error'])[:2000]}")
-            for key in ("prompt_eval_count", "eval_count", "eval_duration"):
+            for key in ("prompt_eval_count", "eval_count", "eval_duration", "load_duration", "prompt_eval_duration"):
                 if key in chunk:
                     metrics[key] = chunk[key]
             message = chunk.get("message")

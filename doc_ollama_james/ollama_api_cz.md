@@ -282,7 +282,7 @@ Dostupnost a přesný účinek se může lišit podle modelu, formátu a verze O
 | `top_p` | číslo | Nucleus sampling; omezuje výběr tokenů na pravděpodobnostní masu. |
 | `top_k` | celé číslo | Omezuje výběr na K nejpravděpodobnějších tokenů. |
 | `min_p` | číslo | Odřízne tokeny s příliš malou relativní pravděpodobností. |
-| `typical_p` | číslo | Typical sampling. Obvykle jej nekombinujte bezdůvodně s jinými sampling strategiemi. |
+| `typical_p` | číslo | Starší parametr. Klient jej při načtení voleb odstraní a neposílá ho Ollamě. |
 | `tfs_z` | číslo | Tail-free sampling. |
 | `seed` | celé číslo | Semínko pro opakovatelnější výsledek; úplná shoda není zaručena mezi verzemi/hardwarem. |
 | `num_predict` | celé číslo | Maximální počet generovaných tokenů; `-1` znamená generovat dál dle nastavení modelu. |

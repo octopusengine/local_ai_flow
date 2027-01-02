@@ -1,6 +1,6 @@
 # Limit kroků agenta
 
-Společný limit pro James / Cowork a samostatný CLI agent je v kořenovém
+Cowork přednostně načte max_steps z agents.<id> v agent/agents.json při otevření Cowork. Super má 128 kroků. Pokud profil limit neuvádí, použije se společný limit pro Cowork a CLI v kořenovém
 `cli_agent.json`, mimo `options` modelu:
 
 ```json
@@ -17,6 +17,5 @@ nástrojů. Limit zahrnuje také kolo závěrečné odpovědi. Číslo `/32` ted
 limit počtu jednotlivých souborových operací ani tokenů.
 
 Samostatné CLI může limit přebít argumentem `--max-steps 48`; explicitní
-argument platí po celou relaci a má přednost před JSONem. Profily z
-`agent/agents.json` tento společný limit nepřebíjejí. Samostatný reviewer
+argument platí po celou relaci a má přednost před JSONem. Samostatný reviewer
 má nadále vlastní limit 8 kroků. Kontext modelu (`num_ctx`) se nemění.

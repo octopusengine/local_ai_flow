@@ -969,7 +969,7 @@ class CliOllamaSkillTests(unittest.TestCase):
         self.assertEqual(effective_options["top_p"], 0.85)
         self.assertEqual(effective_options["min_p"], 0.05)
         self.assertEqual(effective_options["tfs_z"], 0.95)
-        self.assertEqual(effective_options["typical_p"], 0.9)
+        self.assertNotIn("typical_p", effective_options)
 
     def test_zero_seed_in_task_generates_one_random_seed(self) -> None:
         arguments = SimpleNamespace(

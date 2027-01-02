@@ -122,10 +122,9 @@ embedding: btc_cz: 48/188 chunks (26 %), elapsed 22 s, ETA 64 s
 | Preview selected files and chunks | `python cli_vector.py --db btc_cz ingest --dry-run` |
 
 `--reindex` replaces chunks and vectors even when the source hash is unchanged.
-`--overwrite` is destructive: it first clears every indexed source (including
-sources no longer present under `src`) and then rebuilds from the current local
-and web sources. Neither belongs in a query flow; normal `ingest` is incremental.
-Changing the embedding model currently requires a new database.
+The --overwrite option builds and verifies a temporary index before replacing the original. Removed sources can disappear. If the web fails and no usable chunks remain, the previous index is preserved.
+
+Set web_timeout_seconds in cli_vector.json to a positive integer (default 20 seconds per socket operation). An unavailable URL does not stop other sources. The same group, name and URL can retain previous content. The summary includes web_failed, web_retained when applicable and web_failures with URL, reason and action on failures. The skipped count includes unchanged sources. James displays a yellow warning for partial success. By default the CLI returns 0 for partial success. Pass --warn-web before ingest-wiki to receive 3 instead.
 
 ## Search and context examples
 

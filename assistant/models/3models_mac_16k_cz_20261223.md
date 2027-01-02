@@ -37,7 +37,7 @@ Na devíti společných otázkách dělí Qwen a Inkling jen 1,159 s. Inkling zv
 - **Q8.** Všichni správně získali 40 mA, 4 V a 8 V v sérii a 180 mA paralelně. Oproti [prvnímu běhu](muse_inkling_mac_16k_20261223_cz.md) Muse tentokrát správně vypočetl i 0,16 W a 0,32 W. Jeden správný výsledek neprokazuje opakovatelnost.
 - **Q9 a Q10.** Všichni správně určili australskou zimu, lednové přísluní i jediné řešení x = 2. Inkling zakončil výpočet nespisovným „Jediný řešení“.
 
-Podkladem jsou [odpovědi](../../james_reporty/flow_test_3models_mac_16k_cz.md) a místní log z běhu 12:36–12:44. Sada neměří úpravy kódu, používání nástrojů ani práci s dlouhými vstupy.
+Podkladem jsou odpovědi z flow_test_3models_mac_16k_cz.md (zdrojový report v této kopii chybí) a místní log z běhu 12:36–12:44. Sada neměří úpravy kódu, používání nástrojů ani práci s dlouhými vstupy.
 
 ## Parametry modelů a odhad rychlosti na Macu
 
