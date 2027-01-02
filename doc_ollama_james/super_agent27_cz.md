@@ -152,7 +152,7 @@ Povoleny jsou veřejné HTTP(S) adresy bez přihlašovacích údajů na portech 
 
 Kontrola přesné URL je součástí webových nástrojů. Pro programy spuštěné přes Python a příkazovou řádku platí zákaz obcházení v instrukcích. James jim neposkytuje síťovou izolaci na úrovni operačního systému.
 
-## 5. Všech 40 nástrojů
+## 5. Všech 61 nástrojů
 
 [tool_schema.json](../assistant/tools/tool_schema.json) obsahuje dvě části. `tools.<název>.function` určuje jméno, popis a argumenty viditelné pro model. `profiles.super` vybírá dostupné názvy. Změna společného popisu ovlivní každý profil, který nástroj používá.
 
@@ -168,7 +168,22 @@ Kontrola přesné URL je součástí webových nástrojů. Pro programy spuště
 | Externí data na vyžádání | `http_get`, `web_fetch`, `bitcoin_price` |
 | Hardware | `hardware_list_devices`, `hardware_run_action` |
 | Nostr a diagnostika | `nostr_status`, `nostr_doctor`, `nostr_list_relays`, `nostr_list_friends` |
+| Nostr a kontrola účtu | `nostr_public_key`, `nostr_diagnostics`, `nostr_inbox_check`, `nostr_conversation` |
+| Archiv a doručení | `nostr_search_history`, `nostr_queue_summary`, `nostr_delivery_status` |
+| Porovnání, stav modelů a měnové kurzy | `compare_files`, `ollama_status`, `exchange_rate` |
+| Zkratky a skilly | `shortcut_list`, `shortcut_run`, `skill_list`, `skill_load`, `skill_read` |
+| Místní dokumentace | `docs_sources`, `docs_list`, `docs_search`, `docs_read`, `docs_outline` |
+| Archiv úloh | `db_read` přes `/db ID` načte jeden uložený záznam bez potvrzení. |
 | Nostr a zprávy | `nostr_list_messages`, `nostr_get_message`, `nostr_sync`, `nostr_mark_handled`, `nostr_reply`, `nostr_send_friend` |
+
+Příklady ovládání a formát SKILL.md najdeš v [přehledu nástrojů](james_tools.md#zkratky-a-skilly).
+
+### Příklady pro konzoli i ověřené kontakty
+
+- „Vypiš moje relé a veřejný klíč.“ Agent rozliší obecná a DM relé a vrátí veřejný klíč aktivního účtu jako npub a hex.
+- „Otestuj Nostr.“ Agent zkontroluje místní nastavení a dostupnost obou skupin relé. Stav `degraded` znamená částečný výpadek, `failed` chybu místní kontroly nebo nedostupnost celé skupiny. Úspěšné spojení neověřuje doručení zprávy.
+- „Nechybí ve schránce zprávy?“ Agent porovná obálky na jednotlivých relé s archivem bez dešifrování. Jedna obálka se může objevit na více relé.
+- „Vypiš konverzaci s holinky.“ Agent načte z místního archivu posledních 10 zpráv oběma směry (lze zadat 1 až 20). Historie slouží jen ke čtení. Pro provádění úkolů nadále platí filtr aktuálních zpráv. Odeslání vyžaduje potvrzení v konzoli.
 
 ### Kde upravit chování nástroje
 

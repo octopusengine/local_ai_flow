@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "extensions": [".md", ".txt", ".json"],
+  "max_file_size": 524288,
+  "sources": [
+    {"name": "james", "path": "doc_ollama_james", "recursive": true},
+    {"name": "nostr", "path": "doc_nostr", "recursive": true},
+    {"name": "help", "path": "james", "recursive": false,
+     "files": ["about.md", "about_cz.md", "README.md", "chat_cmd.md", "chat_cmd.json", "james_help.md", "james_help_cz.md"]},
+    {"name": "commands", "path": "assistant/commands", "recursive": true},
+    {"name": "faq", "path": "faq", "recursive": true}
+  ]
+}

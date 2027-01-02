@@ -157,6 +157,59 @@ def list_messages(database_path: Path, limit: int = 100) -> list[sqlite3.Row]:
     return _query_rows(database_path, "SELECT * FROM nostr_messages ORDER BY saved_at DESC, uid DESC LIMIT ?", (limit,), "Nostr messages")
 
 
+def queue_metadata(path: Path):
+    if not path.exists():
+        return []
+    return _query_rows(path, """SELECT direction, sender_pubkey, recipient_pubkey, handled_at,
+        saved_at, rumor_created_at FROM nostr_messages ORDER BY saved_at DESC, uid DESC""",
+        (), "queue metadata")
+
+
+def sent_status(path: Path, own: str, friend: str, uid: int | None):
+    if not path.exists():
+        return None
+    rows = _query_rows(path, """SELECT uid, saved_at, delivery_status, relay FROM nostr_messages
+        WHERE direction='sent' AND sender_pubkey=? AND recipient_pubkey=? AND (? IS NULL OR uid=?)
+        ORDER BY saved_at DESC, uid DESC LIMIT 1""", (own, friend, uid, uid), "sent status")
+    return rows[0] if rows else None
+
+
+def search_conversation(path: Path, own: str, friend: str, query: str, direction: str,
+                        start: str, end: str, limit: int):
+    if not path.exists():
+        return []
+    hits = []
+    pattern = re.compile(re.escape(query), re.IGNORECASE)
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        rows = db.execute("""SELECT uid, direction, saved_at, content FROM nostr_messages
+            WHERE ((direction='sent' AND sender_pubkey=? AND recipient_pubkey=?)
+                OR (direction='received' AND sender_pubkey=? AND recipient_pubkey=?))
+              AND (?='both' OR direction=?) AND substr(saved_at,1,10) BETWEEN ? AND ?
+            ORDER BY saved_at DESC, uid DESC""", (own, friend, friend, own, direction, direction, start, end))
+        for uid, kind, saved, body in rows:
+            match = pattern.search(body)
+            if match:
+                hits.append(dict(message_id=uid, direction=kind, saved_at=saved,
+                                 excerpt=body[max(0, match.start()-80):match.end()+80]))
+                if len(hits) == limit:
+                    break
+    return hits
+
+
+def conversation(database_path: Path, own: str, friend: str, limit: int) -> list[sqlite3.Row]:
+    """Select the latest messages for this key pair before applying the limit."""
+    _validate_limit(limit, "conversation")
+    if not database_path.exists():
+        return []
+    return _query_rows(database_path, """
+        SELECT direction, saved_at, rumor_created_at, content FROM nostr_messages
+        WHERE (direction = 'sent' AND sender_pubkey = ? AND recipient_pubkey = ?)
+           OR (direction = 'received' AND sender_pubkey = ? AND recipient_pubkey = ?)
+        ORDER BY COALESCE(rumor_created_at, CAST(strftime('%s', saved_at) AS INTEGER)) DESC,
+                 uid DESC LIMIT ?
+    """, (own, friend, friend, own, limit), "Nostr conversation")
+
+
 def get_message(database_path: Path, uid: int) -> sqlite3.Row | None:
     """Return one direct message, including its local handling and reply state."""
 
@@ -192,6 +245,16 @@ def latest_sent_message_time(database_path: Path, recipient_pubkey: str) -> tupl
     value = row["rumor_created_at"]
     rumor_created_at = int(value) if isinstance(value, int) and not isinstance(value, bool) else None
     return rumor_created_at, str(row["saved_at"])
+
+
+def archived_event_ids(database_path: Path, *, first_only: bool = False) -> set[str]:
+    """Inspect an existing archive without initializing or migrating it."""
+    try:
+        with sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+            query = "SELECT event_id FROM nostr_messages" + (" LIMIT 1" if first_only else "")
+            return {str(row[0]) for row in db.execute(query)}
+    except sqlite3.Error as error:
+        raise NostrDatabaseError("Message archive is missing or unreadable.") from error
 
 
 def message_event_ids(database_path: Path) -> set[str]:

@@ -197,7 +197,7 @@ subresources or plan-generated URL permissions. Limit 512 KiB, ports 80/443.
 Existing local command execution is not a network sandbox.
 
 ### Super agent 27
-The first Cowork entry (super) uses all 40 tools. Choose select RAG or /rag to search a local wiki. On mac36 it uses
+The first Cowork entry (super) uses all [61 tools](../doc_ollama_james/james_tools.md). Use /db ID to read one archived task, /cmd for shortcuts, /skills to list local SKILL.md packages, /skill NAME for the session or $NAME for one request. Use /docs, /help TOPIC and /faq TOPIC for read-only support from [configured sources](documentation.json). Choose select RAG or /rag to search a local wiki. On mac36 it uses
 [Muse Glimmer](../doc_ollama_james/super_agent27_cz.md), 256K context, 32K output, high thinking and 128 steps.
 Other hardware uses its configured default model. Model support varies.
 The inspect_data tool reads local UTF-8 data and SVG up to 2 MB. For YAML

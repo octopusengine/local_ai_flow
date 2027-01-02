@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import threading
+from datetime import date
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -176,6 +177,10 @@ def nostr_status() -> dict[str, object]:
 
 
 def nostr_doctor() -> dict[str, object]:
+    return _local_checks(initialize=True)
+
+
+def _local_checks(*, initialize: bool) -> dict[str, object]:
     """Check local Nostr prerequisites without network access or secret output."""
     policy = _policy()
     checks: list[dict[str, object]] = []
@@ -189,8 +194,13 @@ def nostr_doctor() -> dict[str, object]:
         friend_sender_count = len(_friend_sender_keys(args))
         checks.append({"name": "friends", "ok": bool(friend_sender_count), "detail": f"{friend_sender_count} trusted direct-message contact(s)"})
         checks.append({"name": "agent_policy", "ok": policy["enabled"] is True, "detail": "enabled" if policy["enabled"] else "disabled"})
-        message_db.create_message_database(args.db)
+        if initialize:
+            message_db.create_message_database(args.db)
+        else:
+            message_db.archived_event_ids(args.db, first_only=True)
         checks.append({"name": "message_database", "ok": True, "detail": "available"})
+    except message_db.NostrMessageDatabaseError as error:
+        checks.append({"name": "message_database", "ok": False, "detail": str(error)})
     except (OSError, ValueError, cli_nostr.CliNostrError, message_db.NostrMessageDatabaseError) as error:
         checks.append({"name": "configuration", "ok": False, "detail": str(error)})
     return {"ok": all(item["ok"] is True for item in checks), "checks": checks}
@@ -209,9 +219,139 @@ def nostr_list_relays(probe: bool = False) -> dict[str, object]:
     if probe:
         result["probe"] = [
             {"relay": relay, "ok": ok, "detail": detail, "duration_ms": round(duration * 1000)}
-            for relay in general for ok, detail, duration in [cli_nostr.probe_relay(relay, args.timeout, 0)]
+            for relay in dict.fromkeys([*general, *args.user_profile.dm_relays])
+            for ok, detail, duration in [cli_nostr.probe_relay(relay, args.timeout, 0)]
         ]
     return result
+
+
+def nostr_public_key() -> dict[str, str]:
+    """Read the selected public identity without loading a signing key."""
+    profile = _args().user_profile
+    key = cli_nostr.friend_public_key(profile.pub_key)
+    return {"profile": profile.identifier, "npub": key.bech32(), "hex": key.hex()}
+
+
+def nostr_diagnostics() -> dict[str, object]:
+    """Check local setup and WebSocket reachability without sending messages."""
+    local = _local_checks(initialize=False)
+    if any(item["name"] == "configuration" for item in local["checks"]):
+        return {"status": "failed", "local": local, "network": "skipped"}
+    try:
+        relays = nostr_list_relays(probe=True)
+    except (OSError, ValueError, ImportError) as error:
+        return {"status": "failed", "local": local, "network": str(error)}
+    reachable = {item["relay"] for item in relays["probe"] if item["ok"]}
+    groups = {}
+    for name in ("general_relays", "dm_inbox_relays"):
+        urls = set(relays[name])
+        groups[name] = {"reachable": len(urls & reachable), "total": len(urls)}
+    status = "ok"
+    if not local["ok"] or any(not group["reachable"] for group in groups.values()):
+        status = "failed"
+    elif len(reachable) < len(relays["probe"]):
+        status = "degraded"
+    return {"status": status, "local": local, "groups": groups, "probe": relays["probe"]}
+
+
+def _archive_pair(friend_name: str):
+    policy = _policy()
+    _require_enabled(policy)
+    args = _args(policy)
+    friends = cli_nostr.load_friends(args.friends)
+    if not isinstance(friend_name, str) or friend_name not in friends:
+        raise NostrMcpError("Use an exact configured friend name.")
+    own = cli_nostr.friend_public_key(args.user_profile.pub_key).hex()
+    friend = cli_nostr.friend_public_key(friends[friend_name]).hex()
+    return args, own, friend
+
+
+def nostr_search_history(friend_name: str, query: str, direction: str = "both",
+                         since: str = "", until: str = "", limit: int = 10):
+    args, own, friend = _archive_pair(friend_name)
+    if not isinstance(query, str) or not query.strip() or len(query) > 160:
+        raise NostrMcpError("Supply 1-160 characters of literal text.")
+    if direction not in ("both", "sent", "received"):
+        raise NostrMcpError("Expected both, sent or received.")
+    start = date.fromisoformat(since) if since else date.min
+    end = date.fromisoformat(until) if until else date.max
+    if start > end:
+        raise NostrMcpError("since must not exceed until.")
+    hits = message_db.search_conversation(args.db, own, friend, query.strip(), direction,
+                                          start.isoformat(), end.isoformat(), _validate_limit(limit))
+    return {"friend": friend_name, "archive_only": hits}
+
+
+def nostr_delivery_status(friend_name: str, message_id: int | None = None):
+    args, own, friend = _archive_pair(friend_name)
+    if message_id is not None and (type(message_id) is not int or message_id < 1):
+        raise NostrMcpError("Expected a positive local message ID.")
+    row = message_db.sent_status(args.db, own, friend, message_id)
+    if not row:
+        raise NostrMcpError("No matching outgoing message.")
+    status = row["delivery_status"]
+    # Unconfirmed rows store attempted relays in the same column.
+    confirmed = row["relay"].split(", ") if status.startswith("confirmed ") else []
+    return {"friend": friend_name, "message_id": row["uid"], "saved_at": row["saved_at"],
+            "status": status, "confirmed_relays": confirmed, "read_by_recipient": None}
+
+
+def nostr_queue_summary():
+    policy = _policy()
+    _require_enabled(policy)
+    args = _args(policy)
+    own = cli_nostr.friend_public_key(args.user_profile.pub_key).hex()
+    keys = _friend_sender_keys(args)
+    counts = dict(received=0, outside_whitelist=0, handled=0, superseded=0, pending=0,
+                  outside_window=0, visible=0)
+    rows = message_db.queue_metadata(args.db)
+    latest = {row["sender_pubkey"]: None for row in rows if row["direction"] == "received"}
+    for row in rows:
+        if row["direction"] == "sent" and row["sender_pubkey"] == own:
+            key = row["recipient_pubkey"]
+            previous = latest.get(key)
+            stamp = row["rumor_created_at"]
+            if previous is None or (stamp is not None and (previous[0] is None or stamp > previous[0])):
+                latest[key] = (stamp, row["saved_at"])
+    for index, row in enumerate(rows):
+        if row["direction"] == "sent":
+            continue
+        if row["recipient_pubkey"] != own:
+            continue
+        counts["received"] += 1
+        if row["sender_pubkey"].lower() not in keys:
+            counts["outside_whitelist"] += 1
+        elif row["handled_at"]:
+            counts["handled"] += 1
+        elif not _is_after_last_outbound(row, args, latest):
+            counts["superseded"] += 1
+        else:
+            counts["pending"] += 1
+            if index >= MAX_REQUESTED_LIST_LIMIT:
+                counts["outside_window"] += 1
+    counts["visible"] = min(counts["pending"] - counts["outside_window"], policy["max_list_messages"])
+    return counts
+
+
+def nostr_conversation(friend_name: str, limit: int = 10) -> dict[str, object]:
+    """Read local history only. Archive records never enter the work queue."""
+    limit = _validate_limit(limit)
+    args, own, friend = _archive_pair(friend_name)
+    rows = message_db.conversation(args.db, own, friend, limit + 1)
+    return {"friend": friend_name, "has_older": len(rows) > limit,
+            "archive_only": [dict(row) for row in reversed(rows[:limit])]}
+
+
+def nostr_inbox_check() -> dict[str, object]:
+    """Report envelope counts per relay without exposing IDs or decrypting."""
+    _require_enabled(_policy())
+    reports = nostr_inspect_inbox()["relays"]
+    return {"relays": [
+        {"relay": item["relay"], "error": item["error"]} if item["error"] else
+        {"relay": item["relay"], "envelopes": len(set(item["event_ids"])),
+         "stored": item["stored_count"], "missing": len(set(item["event_ids"])) - item["stored_count"]}
+        for item in reports
+    ]}
 
 
 def nostr_list_friends() -> dict[str, object]:
@@ -380,7 +520,7 @@ def nostr_inspect_inbox() -> dict[str, object]:
     args = _args()
     try:
         own_pubkey = str(cli_nostr.friend_public_key(args.user_profile.pub_key).hex())
-        known = message_db.message_event_ids(args.db)
+        known = message_db.archived_event_ids(args.db) if args.db.exists() else set()
         since = max(0, int(__import__("time").time()) - cli_nostr.message_lookback_seconds(args))
         reports = nostr_runner.inspect_nip17_inbox(own_pubkey, args.user_profile.dm_relays, since=since, timeout=args.timeout)
     except (OSError, ValueError, message_db.NostrMessageDatabaseError, cli_nostr.CliNostrError, nostr_runner.NostrRunnerError) as error:
